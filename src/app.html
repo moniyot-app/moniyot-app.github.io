@@ -535,6 +535,11 @@ const used=cid=>S.rides.filter(r=>COUNTS.includes(r.status)&&inMonth(r.ts)).redu
 /* carry-over: what a unit went over its quota last month comes off this month's basket (computed from the rides, never stored) */
 const prevMonthUsed=cid=>{const n=new Date(),p=new Date(n.getFullYear(),n.getMonth()-1,1);return S.rides.filter(r=>{const d=new Date(r.ts);return COUNTS.includes(r.status)&&d.getFullYear()===p.getFullYear()&&d.getMonth()===p.getMonth()}).reduce((a,r)=>a+share(r,cid),0)};
 const carryOf=c=>!c||isP(c.id)?0:Math.max(0,Math.ceil(prevMonthUsed(c.id)-c.quota-0.001));
+/* the basket of the month the ride is in (an order for next month counts against next month's basket, renewed on the 1st) */
+const moKey=ts=>ymd(new Date(ts)).slice(0,7),prevKey=k=>{const[y,m]=k.split('-').map(Number);return ymd(new Date(y,m-2,1)).slice(0,7)};
+const usedM=(cid,k)=>S.rides.filter(r=>COUNTS.includes(r.status)&&moKey(r.ts)===k).reduce((a,r)=>a+share(r,cid),0);
+const limitM=(c,k)=>c.quota-(!c||isP(c.id)?0:Math.max(0,Math.ceil(usedM(c.id,prevKey(k))-c.quota-0.001)));
+const overFor=(c,d)=>{const t=at(d.date,d.time);if(isNaN(t))return used(c.id)+1>limit(c);const k=moKey(t);return usedM(c.id,k)+1>limitM(c,k)};
 const limit=c=>c.quota-carryOf(c);
 const money=n=>Math.round(n).toLocaleString('he-IL')+' ₪';
 const isNorth=r=>[r.dest,...(r.stops||[])].some(x=>S.north.includes(x));
@@ -1541,12 +1546,12 @@ function renderCheck(bodyOnly){
     ${d.pax.length?`<div class="eyebrow">3. אחראי/ת הנסיעה</div><div class="row" style="gap:6px">${d.pax.map(p=>`<label class="pchip lead" style="display:flex;gap:6px;align-items:center"><input type="radio" name="lead" id="ld-${p}" value="${p}" ${d.lead===p?'checked':''}>${esc(emp(p).name)}</label>`).join('')}</div>`:''}
     <div id="checkbody" style="display:grid;gap:14px"></div>`}
   const res=check(d),blocked=res.some(x=>x.k==='block');
-  const u=used(c.id),L=limit(c),over=!ui.editRide&&!isP(c.id)&&!hideQ(c)&&d.pax.length&&u+1>L;
+  const tD=at(d.date,d.time),kD=isNaN(tD)?moKey(Date.now()):moKey(tD),u=usedM(c.id,kD),L=limitM(c,kD),over=!ui.editRide&&!isP(c.id)&&!hideQ(c)&&d.pax.length&&u+1>L;
   const needs=res.some(x=>x.k==='appr'),can=!blocked&&(!over||ui.ack)&&(d.pax.length!==4||ui.ack4);
   document.getElementById('checkbody').innerHTML=`${sched(d)?`<div class="eyebrow">לוח זמנים משוער</div><div class="note" style="color:var(--ink)">${schedTxt(d)}</div>`:''}
     <ul class="checks">${res.map(x=>`<li class="${x.k}">${esc(x.t)}</li>`).join('')}</ul>
     ${over&&!blocked?`<div class="over" role="alert"><strong>שימו לב: ההזמנה חורגת מהסל החודשי</strong>
-      <div>נוצלו ${fmt(u)} מתוך ${L} מוניות. המונית הזו תיספר כחריגה ותרד מהסל של החודש הבא.</div>
+      <div>בסל של ${mName(kD)} נוצלו ${fmt(u)} מתוך ${L} מוניות. המונית הזו תיספר כחריגה ותרד מהסל של החודש שאחריו.</div>
       <label><input type="checkbox" id="ack" ${ui.ack?'checked':''}> אני מבין/ה שמדובר בחריגה ומאשר/ת אותה</label></div>`:''}
     ${d.pax.length===4&&!blocked?`<label class="tip" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ack4" ${ui.ack4?'checked':''}> המבצעים מאשרים נסיעה של 4 נוסעים במונית אחת</label>`:''}
     ${isP(c.id)?`<label class="row" style="gap:6px;font-weight:600;color:var(--ink)"><input type="checkbox" id="f-house" ${d.house?'checked':''}> 🏠 על חשבון הבית (המונית לא יורדת מאף סל)</label>`:''}
@@ -1619,7 +1624,7 @@ function editProblem(r,d){const nt=at(d.date,d.time);if(startTs(r)-Date.now()<LA
   return ''}
 /* creates a ride from a checked draft (used by the order form and by the smart planner) */
 function createRide(d,c){const nd=[],ex=excOn()?check(d).filter(x=>x.exc):[];if(ex.length)nd.push('exc');if(d.pax.length===1&&!(isP(ui.cid)&&d.house)&&!perk('single'))nd.push('single');if(isNight(d))nd.push('night');
-    const house=!!(d.house&&isP(ui.cid)),needs=nd.length;const over=!house&&!isP(c.id)&&used(c.id)+1>limit(c);
+    const house=!!(d.house&&isP(ui.cid)),needs=nd.length;const over=!house&&!isP(c.id)&&overFor(c,d);
     const r={id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),by:ui.cid,byRole:ui.role,sec:ui.secOk?'ok':'pending',ts:at(d.date,d.time),dir:d.dir,dest:d.dest,stops:[...d.stops],pax:[...d.pax],reason:isNight(d)?(d.reason||'').trim():'',northWhy:northNeed(d)?(d.northWhy||'').trim():undefined,base:(d.base||'').trim(),lead:d.lead,ppt:Object.fromEntries(d.pax.map(p=>[p,ptOf(d,p)])),addr:Object.fromEntries(d.pax.map(p=>[p,addrOf(d,p).trim()])),status:needs?'pending':'awaiting',needs:needs?nd:null,excWhy:ex.length?ex.map(x=>x.t.replace(/^⚡ חריגה באישור הבוס הגדול \([^)]*\): /,'')):undefined,excKinds:ex.length?ex.map(x=>x.exc):undefined,over,house:house||undefined,pLate:startTs(d)<Date.now()+3*H||undefined,createdAt:Date.now()};S.rides.push(r);return r}
 /* linking is always at the Ramon camp: a taxi that arrives at the camp, and a taxi that leaves the camp 0–90 minutes after that arrival */
 /* the driver's details on a ride (and, for linked taxis, the same car: the caller copies them to the partner) */
@@ -2435,7 +2440,12 @@ function reqCitiesFix(){try{if(!['disp','admin'].includes(ui.role)||(PROD&&!dbOn
 function healSingle(){try{if(PROD&&!dbOn)return false;const staff=['disp','admin','princess'].includes(ui.role);let n=0;
   S.rides.forEach(r=>{if(r.status!=='pending'||r.ts<Date.now()||!needsOf(r).includes('single'))return;if(!staff&&!clientsOf(r).includes(ui.cid))return;
     if(restoreSingleOk(r)&&!needBoss(r)&&!needCeo(r)){r.status='awaiting';r.reconfirm=true;mark(r,'changed');n++}});return n>0}catch(_){return false}}
-function render(){if(lateFree())save();if(lineFree())save();if(healSingle())save();expireRun();reqCitiesFix();
+/* rides ordered for next month before 29.11 were marked "over the basket" against this month's basket: check them again against their own month */
+function overFix(){try{if(PROD&&!dbOn)return false;const staff=['disp','admin'].includes(ui.role);let n=0;
+  S.rides.forEach(r=>{if(!r.over||!r.createdAt||moKey(r.ts)===moKey(r.createdAt)||r.overChk)return;const k=moKey(r.ts);if(!staff&&!clientsOf(r).includes(ui.cid))return;
+    const ok=clientsOf(r).every(cid=>{const c=client(cid);if(!c||isP(cid))return true;const before=S.rides.filter(x=>x!==r&&COUNTS.includes(x.status)&&moKey(x.ts)===k&&(x.createdAt||0)<r.createdAt).reduce((a,x)=>a+share(x,cid),0);return before+share(r,cid)<=limitM(c,k)+1e-9});
+    if(ok){delete r.over;n++}r.overChk=1});return n>0}catch(_){return false}}
+function render(){if(lateFree())save();if(lineFree())save();if(healSingle())save();if(overFix())save();expireRun();reqCitiesFix();
   /* the manager's device downloads a daily backup file once a day (first time the app opens that day) */
   try{if(dbOn&&ui.role==='admin'&&!TRAIN&&bkDue()&&!render.bk){render.bk=1;setTimeout(()=>{if(S.rides.length){dlBackup(true);toast('⬇ ירד קובץ הגיבוי היומי (אקסל). שמרי אותו בתיקייה קבועה',7000)}else render.bk=0},1500)}}catch(_){}try{let rb=document.getElementById('rescuebar');const ap=document.getElementById('app');if(!rb&&ap){rb=document.createElement('div');rb.id='rescuebar';ap.before(rb)}if(rb)rb.innerHTML=rescueBar()}catch(_){}if(TRAIN){if(ui.page==='admin')ui.page='client';const na=document.getElementById('nav-adm');if(na)na.style.display='none';document.body.classList.add('train');const tb=document.getElementById('trainbar');if(tb&&tb.hidden){tb.hidden=false;tb.innerHTML='<span>🎯 מצב אימון · קשה באימונים, קל בקרב · שום דבר כאן לא אמיתי ולא נשלח לאף אחד</span><span class="row" style="gap:6px"><button class="btn small" id="trainreset">התחלה מחדש</button><a class="btn small" href="./">יציאה מהאימון</a></span>'}}
   if(PROD&&AUTH.state!=='in'){['nav-guide','nav-client','nav-disp','nav-adm','glogout','nav-notif'].forEach(id=>{document.getElementById(id).hidden=true});renderAuth();return}
