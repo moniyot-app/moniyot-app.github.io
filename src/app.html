@@ -668,6 +668,7 @@ function check0(d){ // d: {date,time,dir,dest,pax[]}
     else if(lm.length)add('warn',`נקודת הציון ב${lm.map(z=>nm(z.x)).join(', ')} לא נמצאה במפה. ודאו שהיא בעיר הנכונה`);
     else add('ok',G.length&&G.every(z=>z.g.k==='ok')?'הכתובות נמצאו במפה בערים שהוזנו':'הכתובות של התחנות נראות תקינות');}}
   if(!(d.base||'').trim())add('block',`בחרו ${d.dir==='to'?'תחנת יעד':'תחנת מוצא'}`);
+  else if(!baseOK(d.base))add('block',`${d.dir==='to'?'תחנת היעד':'תחנת המוצא'} "${d.base.trim()}" לא ברשימה. בוחרים ${BASE} או עיר מרשימת הערים המאושרות. מקום אחר מבקשים מהסדרן`);
   else{const unk=[...new Set([baseOf(d),...(d.pts||[]).map(x=>x.city)])].filter(n=>n&&!geoOf(n));if(unk.length)add('warn',`לא מצאנו במפה את ${unk.join(', ')}. זמני הנסיעה משוערים בלבד. כדאי לכתוב שם מוכר יותר (למשל "מחנה רמת דוד")`)}
   if(!d.pax.includes(d.lead))add('block','בחרו אחראי/ת נסיעה מבין הנוסעים');
   const ts=startTs(d);
@@ -1095,6 +1096,8 @@ const okCity=x=>true; /* every allowed city, north included (north needs an expl
 const northNeed=d=>[d.dest,...(d.stops||[]),...((d.pts||[]).map(x=>x.city))].some(x=>x&&S.north.includes(x));
 /* a city may be used when it is allowed, or (exception delegated to the big boss) any city, pending his approval */
 const cityOK=v=>S.destinations.includes(v);
+/* the camp end of a ride (תחנת יעד / מוצא): מחנה רמון or an approved city — no free text (closed 7.12 after a taxi was ordered from a place not on the list) */
+const baseOK=v=>{v=(v||'').trim();return v===BASE||S.destinations.includes(v)};
 /* dropdown of allowed cities while typing a city in the order, so a city outside the list shows at once */
 const cNorm=v=>(v||'').replace(/[-–\s'״"׳]/g,'').replace(/יי/g,'י').replace(/וו/g,'ו');
 function cityAC(i,v){const box=document.getElementById('pcs-'+i),inp=document.getElementById('pc-'+i);if(!box)return;const q=cNorm(v.trim());
@@ -1524,7 +1527,7 @@ function lastCity(p){let best=null;for(const r of S.rides){if(!r.pax||!r.pax.inc
 function renderRoute(){const box=document.getElementById('routebox');if(!box)return;const d=ui.draft;syncDraft(d);const P=d.pts,s=sched(d);
   const tAt=i=>{const x=s&&s.stops[i];return x?hm(new Date(x.t)):''};const timeOf=city=>{const x=s&&s.stops.find(y=>y.pt===city);return x?hm(new Date(x.t)):''};
   const home=`<div class="rp home"><span class="dot" aria-hidden="true">${d.dir==='to'?'🏁':'▶'}</span><div class="rp-body"><b>${d.dir==='to'?'תחנת יעד':'תחנת מוצא'}</b>
-    <input id="f-base" list="base-list" value="${esc(d.base||'')}" placeholder="בחרו מהרשימה או כתבו מקום, למשל ${BASE}" maxlength="60" autocomplete="off" style="width:100%" aria-label="${d.dir==='to'?'תחנת יעד':'תחנת מוצא'}">
+    <input id="f-base" list="base-list" value="${esc(d.base||'')}" placeholder="בחרו מהרשימה, למשל ${BASE}" maxlength="60" autocomplete="off" style="width:100%" aria-label="${d.dir==='to'?'תחנת יעד':'תחנת מוצא'}">
     <div class="note num">${d.dir==='to'?'הגעה':'יציאה'} ${esc(d.time||'')}</div></div></div>`;
   const rows=P.map((pt,i)=>{const ok=cityOK(pt.city),here=d.pax.filter(p=>idxOf(d,p)===i);
     const lbl=d.dir==='to'?(i===0?'תחנת מוצא':'תחנת איסוף נוספת'):(i===P.length-1?'תחנת יעד':'תחנת הורדה בדרך');
