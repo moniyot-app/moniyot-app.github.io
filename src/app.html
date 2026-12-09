@@ -1166,16 +1166,18 @@ function renderManager(c){
     <button class="btn primary">כניסה</button></form>`;return}
   const pend=mgrPending(c.id);
   const mine=S.rides.filter(r=>inMonth(r.ts)&&COUNTS.includes(r.status)&&clientsOf(r).includes(c.id));
-  const done=mine.filter(r=>r.status!=='pending'),shared=done.filter(r=>clientsOf(r).length>1).length, singles=done.filter(r=>r.pax.length===1&&!PZR(r)).length;
-  const own=done.filter(r=>!PZR(r)).length,pct=own?singles/own:0, P=x=>Math.round(x*100), col=x=>x>.25?'var(--bad)':x>.2?'var(--warn)':'var(--ok)';
-  const after=r=>(singles+1)/(done.length+1);
+  /* same count as the basket and the single-passenger meter: shared taxis by the unit's part, linked taxis (from December) as half */
+  const done=mine.filter(r=>r.status!=='pending'),shared=done.filter(r=>clientsOf(r).length>1).length,sh=r=>share(r,c.id),sum=a=>a.reduce((x,r)=>x+sh(r),0);
+  const sd=singleDebts(ymd(new Date()).slice(0,7)).find(y=>y.c.id===c.id)||{n:0,s1:0};
+  const nAll=sum(done),own=sd.n,singles=sd.s1,pct=own?singles/own:0, P=x=>Math.round(x*100), col=x=>x>.25?'var(--bad)':x>.2?'var(--warn)':'var(--ok)';
+  const after=r=>{const v=share({...r,status:'active'},c.id);return (singles+v)/(own+v||1)};
   app.innerHTML=subTabs(c)+`
   <section class="panel"><h2>${esc(c.name)} · בוס גדול</h2>${meter(c)}
-    <div class="split num"><span>${done.length} נסיעות החודש</span><span>· ${shared} משותפות עם מבצעים אחרים</span></div></section>
+    <div class="split num"><span>${fmt(nAll)} מוניות מהסל החודש (${done.length} נסיעות)</span><span>· ${shared} משותפות עם מבצעים אחרים</span></div></section>
   <section class="panel"><h2>נסיעות עם נוסע בודד</h2>
-    <div class="meter-top"><div class="big num" style="color:${col(pct)}">${P(pct)}%</div><div class="note num">${singles} מתוך ${done.length} נסיעות החודש · היעד: עד 25%</div></div>
+    <div class="meter-top"><div class="big num" style="color:${col(pct)}">${P(pct)}%</div><div class="note num">${fmt(singles)} מתוך ${fmt(own)} מוניות שיצאו החודש · היעד: עד 25%</div></div>
     <div class="bar" role="img" aria-label="${P(pct)} אחוז נסיעות עם נוסע בודד"><i class="${pct>.25?'bad':pct>.2?'warn':''}" style="width:${Math.min(100,pct*100)}%"></i><b style="inset-inline-start:25%" title="25%"></b></div>
-    ${pct>.25?`<div class="over" role="alert"><strong>חריגה מהיעד</strong><div>החודש ${P(pct)}% מהנסיעות היו עם נוסע בודד, מעל היעד של 25%. ${done.length>=DEBTMIN()?`אם זה יישאר כך בסוף החודש, המבצעים יהיו חייבים למנכ״ל ${money(FINE())}.`:`החוב למנכ״ל חל רק מ־${DEBTMIN()} מוניות בחודש.`} כדאי לצמצם אישורים של נוסע בודד.</div></div>`:''}</section>
+    ${pct>.25?`<div class="over" role="alert"><strong>חריגה מהיעד</strong><div>החודש ${P(pct)}% מהנסיעות היו עם נוסע בודד, מעל היעד של 25%. ${own>=DEBTMIN()?`אם זה יישאר כך בסוף החודש, המבצעים יהיו חייבים למנכ״ל ${money(FINE())}.`:`החוב למנכ״ל חל רק מ־${DEBTMIN()} מוניות בחודש.`} כדאי לצמצם אישורים של נוסע בודד.</div></div>`:''}</section>
   ${(S.nightDeleg||{})[c.id]?`<div class="tip">★ המנכ״ל האציל לכם סמכות לאשר נסיעות לילה (23:00–05:00)${S.nightDeleg[c.id].until?' עד '+dayLabel(S.nightDeleg[c.id].until):''}. הן יופיעו כאן לאישור שלכם.</div>`:''}
   <section class="panel"><h2>בקשות שממתינות לאישור שלך</h2>
     <div class="note">נוסע יחיד דורש אישור של הבוס הגדול.${BOSSEXC&&perk('bossexc',c.id)?' ⚡ המנהלת האצילה לך סמכות לאשר חריגה מכל מגבלה: הזמנה כזו מופיעה כאן עם הסיבה, ואחרי האישור שלך היא עוברת לסדרן.':''}</div>
@@ -1330,8 +1332,8 @@ function planFor(c,mk){const now=new Date(),today=ymd(now),[y,m]=mk.split('-').m
     days.slice().sort((a,b)=>(b.raw-b.rec)-(a.raw-a.rec)).slice(0,left).forEach(x=>x.rec++)}
   return {days,Q,L,usedNow,carryNext,isCur,nd,R,airN,grN,freeN}}
 function effTips(c,P,proj){const mine=S.rides.filter(r=>inMonth(r.ts)&&COUNTS.includes(r.status)&&clientsOf(r).includes(c.id));const tips=[];
-  const singles=mine.filter(r=>r.pax.length===1&&!PZR(r)).length,low=mine.filter(r=>r.pax.length<3).length,shared=mine.filter(r=>clientsOf(r).length>1).length;
-  const ownN=mine.filter(r=>!PZR(r)).length;if(ownN&&singles/ownN>.15)tips.push(`<b>${Math.round(singles/ownN*100)}% מהנסיעות החודש היו עם נוסע בודד.</b> צירוף נוסע נוסף, או איחוד ב"מי פנוי באלנבי", חוסך כמעט מונית שלמה בכל פעם.`);
+  const sh=r=>share(r,c.id),singles=mine.filter(r=>r.pax.length===1&&!PZR(r)).reduce((a,r)=>a+sh(r),0),low=mine.filter(r=>r.pax.length<3).length,shared=mine.filter(r=>clientsOf(r).length>1).length;
+  const ownN=mine.filter(r=>!PZR(r)).reduce((a,r)=>a+sh(r),0);if(ownN&&singles/ownN>.15)tips.push(`<b>${Math.round(singles/ownN*100)}% מהנסיעות החודש היו עם נוסע בודד.</b> צירוף נוסע נוסף, או איחוד ב"מי פנוי באלנבי", חוסך כמעט מונית שלמה בכל פעם.`);
   if(low)tips.push(`<b>${low} נסיעות יצאו עם פחות מ־3 נוסעים.</b> אם תתאמו שעות בין נוסעים, למשל הגעה באותה שעה, אפשר למלא מוניות ולחסוך.`);
   tips.push(`<b>חלקתם ${shared} מוניות עם מבצעים אחרים החודש.</b> כל מונית משותפת יורדת מהסל רק לפי מספר הנוסעים שלכם בה. בדקו את "מי פנוי באלנבי" אחרי כל הזמנה.`);
   const fr=P.days.filter(x=>!x.past&&x.ty==='free').length;
@@ -2524,9 +2526,10 @@ function healSingle(){try{if(PROD&&!dbOn)return false;const staff=['disp','admin
   S.rides.forEach(r=>{if(r.status!=='pending'||r.ts<Date.now()||!needsOf(r).includes('single'))return;if(!staff&&!clientsOf(r).includes(ui.cid))return;
     if(restoreSingleOk(r)&&!needBoss(r)&&!needCeo(r)){r.status='awaiting';r.reconfirm=true;mark(r,'changed');n++}});return n>0}catch(_){return false}}
 /* rides ordered for next month before 29.11 were marked "over the basket" against this month's basket: check them again against their own month */
+const overOK=r=>{const k=moKey(r.ts);return clientsOf(r).every(cid=>{const c=client(cid);if(!c||isP(cid))return true;const before=S.rides.filter(x=>x!==r&&COUNTS.includes(x.status)&&moKey(x.ts)===k&&(x.createdAt||0)<(r.createdAt||0)).reduce((a,x)=>a+share(x,cid),0);return before+share(r,cid)<=limitM(c,k)+1e-9})};
 function overFix(){try{if(PROD&&!dbOn)return false;const staff=['disp','admin'].includes(ui.role);let n=0;
   S.rides.forEach(r=>{if(!r.over||!r.createdAt||moKey(r.ts)===moKey(r.createdAt)||r.overChk)return;const k=moKey(r.ts);if(!staff&&!clientsOf(r).includes(ui.cid))return;
-    const ok=clientsOf(r).every(cid=>{const c=client(cid);if(!c||isP(cid))return true;const before=S.rides.filter(x=>x!==r&&COUNTS.includes(x.status)&&moKey(x.ts)===k&&(x.createdAt||0)<r.createdAt).reduce((a,x)=>a+share(x,cid),0);return before+share(r,cid)<=limitM(c,k)+1e-9});
+    const ok=overOK(r);
     if(ok){delete r.over;n++}r.overChk=1});return n>0}catch(_){return false}}
 function render(){if(lateFree())save();if(lineFree())save();if(healSingle())save();if(overFix())save();expireRun();reqCitiesFix();
   /* the manager's device downloads a daily backup file once a day (first time the app opens that day) */
@@ -2701,7 +2704,7 @@ document.addEventListener('click',e=>{if(TRAIN&&e.target.id==='trainreset'){try{
     if(dl){try{await dl.save({filename:fn,data:html});toast('הדוח ירד');return}catch(_){}}
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));a.download=fn;document.body.appendChild(a);a.click();a.remove();toast('הדוח ירד. אפשר לפתוח ולהדפיס או לשמור כ־PDF')})();return}
   if(t.dataset.link){const[a,b]=t.dataset.link.split('|').map(id=>S.rides.find(x=>x.id===id));if(!a||!b||linkOf(a)||linkOf(b)||!linkGap(a,b)){toast('אי אפשר לחבר את המוניות האלה');render();return}
-    a.link=b.id;b.link=a.id;a.linkAt=b.linkAt=Date.now();const hasD=x=>x.driverName||x.driverPhone,src=hasD(a)&&!hasD(b)?[a,b]:hasD(b)&&!hasD(a)?[b,a]:null;if(src)setDriver(src[1],src[0].driverPhone||'',src[0].driverName||'',src[0].driverCo||'');
+    a.link=b.id;b.link=a.id;a.linkAt=b.linkAt=Date.now();[a,b].forEach(x=>{if(x.over&&overOK(x))delete x.over}); /* half a taxi each may bring it back inside the basket */const hasD=x=>x.driverName||x.driverPhone,src=hasD(a)&&!hasD(b)?[a,b]:hasD(b)&&!hasD(a)?[b,a]:null;if(src)setDriver(src[1],src[0].driverPhone||'',src[0].driverName||'',src[0].driverCo||'');
     save();toast('המוניות חוברו: אותו רכב, עלות של מונית אחת'+(src?'. פרטי הנהג הועתקו למונית השנייה':''));render();return}
   if(t.dataset.early){const[id,on]=t.dataset.early.split('|'),r=S.rides.find(x=>x.id===id);if(!r)return;if(on==='1')r.allowEarly={at:Date.now()};else delete r.allowEarly;mark(r,'changed');save();toast(on==='1'?'המבצעים יכולים עכשיו להקדים את השעה (עד שעה)':'ההיתר להקדים בוטל');render();return}
   if(t.dataset.unlink){const a=S.rides.find(x=>x.id===t.dataset.unlink),b=a&&S.rides.find(x=>x.id===a.link);if(a)delete a.link;if(b&&b.link===a.id)delete b.link;save();toast('החיבור בוטל');render();return}
