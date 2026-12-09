@@ -790,6 +790,7 @@ function meter(c,extra=0){if(hideQ(c))return '';
     <div class="meter-top"><div><div class="eyebrow">ניצול הסל החודש</div>
       <div class="big num">${fmt(u)} <span style="font-size:1rem;color:var(--muted)">מתוך ${L} מוניות</span></div></div>
       <div class="note num">${u>L?`<b style="color:var(--bad)">חריגה של ${fmt(u-L)} מוניות</b> · תרד מהסל של החודש הבא`:`נשארו ${fmt(L-u)} מוניות`}${carryOf(c)?` · ירדו ${carryOf(c)} מהחודש הקודם`:''}</div></div>
+    ${(()=>{const gone=S.rides.filter(r=>DONE(r)&&inMonth(r.ts)).reduce((a,r)=>a+share(r,c.id),0),ahead=u-gone;return ahead>0.001?`<div class="note num">מתוכן ${fmt(gone)} כבר יצאו, ו־${fmt(ahead)} הוזמנו להמשך החודש (כולל ממתינות לאישור). גם הן יורדות מהסל.</div>`:''})()}
     <div class="bar" role="img" aria-label="ניצול ${Math.round(pct*100)} אחוז"><i class="${cls}" style="width:${Math.min(100,pct*100)}%"></i><b title="90%"></b></div>
     ${isP(c.id)?'':singleMeter(c)}
   </div>`;
@@ -2083,10 +2084,11 @@ function dayInfo(ds){const ty=dayType(ds),w=winsOf(ds);
     ${w.length?w.map((b,i)=>`<div class="row" style="gap:8px">✈ טיסה ${i+1} · <b class="num">${winTxt(b)}</b>${b.note&&b.note!=='טיסה'?' · '+esc(b.note):''}<span class="st st-late num">${winBadge({...b,kind:'fl'},ds)}</span></div>`).join(''):'<div class="note">אין טיסות ביום הזה.</div>'}`}</div>`}
 function overPanel(mk,rows){const isCur=mk===ymd(new Date()).slice(0,7);
   const L=c=>isCur?limit(c):c.quota;
-  const xs=rows.map(x=>{const l=Math.max(0,L(x.c));return {c:x.c,n:x.n,l,p:l?x.n/l:(x.n?9:0),over:x.n-l,flag:S.rides.filter(r=>r.over&&COUNTS.includes(r.status)&&ymd(new Date(r.ts)).slice(0,7)===mk&&clientsOf(r).includes(x.c.id)).length}}).sort((a,b)=>b.p-a.p);
+  /* the whole basket, as the units see it in their meter: taxis that went plus taxis ordered for later in the month */
+  const xs=rows.map(x=>{const l=Math.max(0,L(x.c));x={...x,n:usedM(x.c.id,mk)};return {c:x.c,n:x.n,l,p:l?x.n/l:(x.n?9:0),over:x.n-l,flag:S.rides.filter(r=>r.over&&COUNTS.includes(r.status)&&ymd(new Date(r.ts)).slice(0,7)===mk&&clientsOf(r).includes(x.c.id)).length}}).sort((a,b)=>b.p-a.p);
   const ov=xs.filter(x=>x.over>0.001),near=xs.filter(x=>x.over<=0.001&&x.p>=.9);
   const bar=x=>{const w=Math.min(x.p,1.5)/1.5*100;return `<div class="ovr${x.over>0.001?' bad':x.p>=.9?' warn':''}" data-tip="${esc(x.c.name)} · ${fmt(x.n)} מתוך ${x.l} מוניות (${Math.round(x.p*100)}%)"><span class="ol">${opsDot(x.c.id)}${esc(x.c.name)}</span><span class="ot"><i style="width:${w}%"></i><b class="o100" style="inset-inline-start:${100/1.5}%"></b></span><span class="ov num">${x.over>0.001?`+${fmt(x.over)} חריגה`:`${Math.round(x.p*100)}%`}</span></div>`};
-  return `<section class="ovp${ov.length?' has':''}" aria-label="חריגות מהסל"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${ov.length?`⚠ חריגות מהסל: ${ov.length} מבצעים`:'✓ אין חריגות מהסל'}</h3><span class="note">${isCur?'החודש הנוכחי, כולל מה שירד מהחודש הקודם':'לפי הסל החודשי הרגיל'}</span></div>
+  return `<section class="ovp${ov.length?' has':''}" aria-label="חריגות מהסל"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${ov.length?`⚠ חריגות מהסל: ${ov.length} מבצעים`:'✓ אין חריגות מהסל'}</h3><span class="note">${isCur?'כמו בפס של המבצעים: מוניות שיצאו וגם מוזמנות להמשך החודש, כולל מה שירד מהחודש הקודם':'לפי הסל החודשי הרגיל'}</span></div>
     ${ov.length?`<div class="ovlist">${ov.map(x=>`<div class="ovi">${opsLogo(x.c.id,30)}<div><b>${esc(x.c.name)}</b><div class="note num">נוצלו ${fmt(x.n)} מתוך ${x.l} · <b style="color:var(--bad)">חריגה של ${fmt(x.over)} מוניות (${Math.round((x.p-1)*100)}%)</b>${x.flag?` · ${x.flag} הזמנות נשלחו אחרי שהסל נגמר`:''}${isCur?` · יורד מהסל של החודש הבא`:''}</div></div></div>`).join('')}</div>`:''}
     ${near.length?`<div class="note" style="color:var(--warn)">קרובים לחריגה (90% ומעלה): ${near.map(x=>`${esc(x.c.name)} ${Math.round(x.p*100)}%`).join(' · ')}</div>`:''}
     <div class="ovbars">${xs.map(bar).join('')}</div><div class="note">הקו האנכי מסמן 100% מהסל. מה שמעבר לו הוא חריגה.</div></section>`}
