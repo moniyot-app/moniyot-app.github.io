@@ -64,6 +64,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .bar{height:12px;background:var(--bg);border-radius:6px;overflow:hidden;position:relative;border:1px solid var(--line)}
 .bar>i{position:absolute;inset-block:0;inset-inline-start:0;background:var(--ok);border-radius:6px}
 .bar>i.warn{background:var(--warn)} .bar>i.bad{background:var(--bad)}
+.bar>i.ahead{opacity:.35;background-image:repeating-linear-gradient(45deg,transparent 0 4px,rgba(255,255,255,.6) 4px 7px)}
 .bar>b{position:absolute;inset-block:-2px;inset-inline-start:90%;width:2px;background:var(--muted)}
 .smeter{display:grid;gap:6px;margin-top:6px;padding-top:12px;border-top:1px dashed var(--line)}
 .mid{font-family:var(--font-display);font-size:1.4rem;font-weight:700;line-height:1.1}
@@ -557,6 +558,8 @@ const LINKHALF=new Date(2026,11,1).getTime(); /* from 1.12.2026 a linked taxi co
 const linkHalf=r=>r.ts>=LINKHALF&&!!linkOf(r);
 const share=(r,cid)=>paxFrac(r,cid)*(r.part??1)*(linkHalf(r)?.5:1); /* in the basket: part = a unit that left a shared taxi late pays only its part; a linked taxi (from December) = half a taxi each way */
 const used=cid=>S.rides.filter(r=>COUNTS.includes(r.status)&&inMonth(r.ts)).reduce((a,r)=>a+share(r,cid),0);
+/* taxis of this month that already went (what every screen shows as the count); used() also holds the ones ordered for later, for the limit checks */
+const gone=cid=>S.rides.filter(r=>DONE(r)&&inMonth(r.ts)).reduce((a,r)=>a+share(r,cid),0);
 /* carry-over: what a unit went over its quota last month comes off this month's basket (computed from the rides, never stored) */
 const prevMonthUsed=cid=>{const n=new Date(),p=new Date(n.getFullYear(),n.getMonth()-1,1);return S.rides.filter(r=>{const d=new Date(r.ts);return COUNTS.includes(r.status)&&d.getFullYear()===p.getFullYear()&&d.getMonth()===p.getMonth()}).reduce((a,r)=>a+share(r,cid),0)};
 const carryOf=c=>!c||isP(c.id)?0:Math.max(0,Math.ceil(prevMonthUsed(c.id)-c.quota-0.001));
@@ -784,14 +787,15 @@ let toastT;function toast(m,ms){const t=document.getElementById("toast");t.textC
 /* restricted units (e.g. מגדל, יבא) don't see their monthly quota; the manager and princess still do */
 const hideQ=c=>!!c&&!isP(c.id)&&(c.hideQuota??/מגדל|יבא/.test(c.name||''));
 function meter(c,extra=0){if(hideQ(c))return '';
-  const u=used(c.id),L=limit(c),pct=L>0?u/L:1,after=u+extra;
-  const cls=pct>1?'bad':pct>=.9?'warn':'';
+  /* the big number = taxis that already went; taxis ordered for later in the month show apart (they still hold a place in the basket) */
+  const all=used(c.id),g=gone(c.id),ahead=Math.max(0,all-g),L=limit(c),pct=L>0?g/L:1,pa=L>0?all/L:1;
+  const cls=pa>1?'bad':pa>=.9?'warn':'';
   return `<div class="meter">
-    <div class="meter-top"><div><div class="eyebrow">ניצול הסל החודש</div>
-      <div class="big num">${fmt(u)} <span style="font-size:1rem;color:var(--muted)">מתוך ${L} מוניות</span></div></div>
-      <div class="note num">${u>L?`<b style="color:var(--bad)">חריגה של ${fmt(u-L)} מוניות</b> · תרד מהסל של החודש הבא`:`נשארו ${fmt(L-u)} מוניות`}${carryOf(c)?` · ירדו ${carryOf(c)} מהחודש הקודם`:''}</div></div>
-    ${(()=>{const gone=S.rides.filter(r=>DONE(r)&&inMonth(r.ts)).reduce((a,r)=>a+share(r,c.id),0),ahead=u-gone;return ahead>0.001?`<div class="note num">מתוכן ${fmt(gone)} כבר יצאו, ו־${fmt(ahead)} הוזמנו להמשך החודש (כולל ממתינות לאישור). גם הן יורדות מהסל.</div>`:''})()}
-    <div class="bar" role="img" aria-label="ניצול ${Math.round(pct*100)} אחוז"><i class="${cls}" style="width:${Math.min(100,pct*100)}%"></i><b title="90%"></b></div>
+    <div class="meter-top"><div><div class="eyebrow">מוניות שיצאו החודש</div>
+      <div class="big num">${fmt(g)} <span style="font-size:1rem;color:var(--muted)">מתוך ${L} מוניות בסל</span></div></div>
+      <div class="note num">${g>L?`<b style="color:var(--bad)">חריגה של ${fmt(g-L)} מוניות</b> · תרד מהסל של החודש הבא`:all>L?`<b style="color:var(--bad)">עם ההזמנות הקרובות: חריגה של ${fmt(all-L)}</b>`:`נשארו ${fmt(L-all)} להזמנה`}${carryOf(c)?` · ירדו ${carryOf(c)} מהחודש הקודם`:''}</div></div>
+    ${ahead>0.001?`<div class="note num">ועוד ${fmt(ahead)} מוזמנות להמשך החודש (כולל ממתינות לאישור). הן כבר שמורות בסל ויספרו כשייצאו.</div>`:''}
+    <div class="bar" role="img" aria-label="יצאו ${Math.round(pct*100)} אחוז מהסל"><i class="ahead ${cls}" style="width:${Math.min(100,pa*100)}%"></i><i class="${cls}" style="width:${Math.min(100,pct*100)}%"></i><b title="90%"></b></div>
     ${isP(c.id)?'':singleMeter(c)}
   </div>`;
 }
@@ -1168,13 +1172,13 @@ function renderManager(c){
   const pend=mgrPending(c.id);
   const mine=S.rides.filter(r=>inMonth(r.ts)&&COUNTS.includes(r.status)&&clientsOf(r).includes(c.id));
   /* same count as the basket and the single-passenger meter: shared taxis by the unit's part, linked taxis (from December) as half */
-  const done=mine.filter(r=>r.status!=='pending'),shared=done.filter(r=>clientsOf(r).length>1).length,sh=r=>share(r,c.id),sum=a=>a.reduce((x,r)=>x+sh(r),0);
+  const done=mine.filter(DONE),shared=done.filter(r=>clientsOf(r).length>1).length,sh=r=>share(r,c.id),sum=a=>a.reduce((x,r)=>x+sh(r),0);
   const sd=singleDebts(ymd(new Date()).slice(0,7)).find(y=>y.c.id===c.id)||{n:0,s1:0};
   const nAll=sum(done),own=sd.n,singles=sd.s1,pct=own?singles/own:0, P=x=>Math.round(x*100), col=x=>x>.25?'var(--bad)':x>.2?'var(--warn)':'var(--ok)';
   const after=r=>{const v=share({...r,status:'active'},c.id);return (singles+v)/(own+v||1)};
   app.innerHTML=subTabs(c)+`
   <section class="panel"><h2>${esc(c.name)} · בוס גדול</h2>${meter(c)}
-    <div class="split num"><span>${fmt(nAll)} מוניות מהסל החודש (${done.length} נסיעות)</span><span>· ${shared} משותפות עם מבצעים אחרים</span></div></section>
+    <div class="split num"><span>${fmt(nAll)} מוניות יצאו מהסל החודש (${done.length} נסיעות)</span><span>· ${shared} משותפות עם מבצעים אחרים</span></div></section>
   <section class="panel"><h2>נסיעות עם נוסע בודד</h2>
     <div class="meter-top"><div class="big num" style="color:${col(pct)}">${P(pct)}%</div><div class="note num">${fmt(singles)} מתוך ${fmt(own)} מוניות שיצאו החודש · היעד: עד 25%</div></div>
     <div class="bar" role="img" aria-label="${P(pct)} אחוז נסיעות עם נוסע בודד"><i class="${pct>.25?'bad':pct>.2?'warn':''}" style="width:${Math.min(100,pct*100)}%"></i><b style="inset-inline-start:25%" title="25%"></b></div>
@@ -2084,11 +2088,10 @@ function dayInfo(ds){const ty=dayType(ds),w=winsOf(ds);
     ${w.length?w.map((b,i)=>`<div class="row" style="gap:8px">✈ טיסה ${i+1} · <b class="num">${winTxt(b)}</b>${b.note&&b.note!=='טיסה'?' · '+esc(b.note):''}<span class="st st-late num">${winBadge({...b,kind:'fl'},ds)}</span></div>`).join(''):'<div class="note">אין טיסות ביום הזה.</div>'}`}</div>`}
 function overPanel(mk,rows){const isCur=mk===ymd(new Date()).slice(0,7);
   const L=c=>isCur?limit(c):c.quota;
-  /* the whole basket, as the units see it in their meter: taxis that went plus taxis ordered for later in the month */
-  const xs=rows.map(x=>{const l=Math.max(0,L(x.c));x={...x,n:usedM(x.c.id,mk)};return {c:x.c,n:x.n,l,p:l?x.n/l:(x.n?9:0),over:x.n-l,flag:S.rides.filter(r=>r.over&&COUNTS.includes(r.status)&&ymd(new Date(r.ts)).slice(0,7)===mk&&clientsOf(r).includes(x.c.id)).length}}).sort((a,b)=>b.p-a.p);
+  const xs=rows.map(x=>{const l=Math.max(0,L(x.c));return {c:x.c,n:x.n,l,p:l?x.n/l:(x.n?9:0),over:x.n-l,flag:S.rides.filter(r=>r.over&&COUNTS.includes(r.status)&&ymd(new Date(r.ts)).slice(0,7)===mk&&clientsOf(r).includes(x.c.id)).length}}).sort((a,b)=>b.p-a.p);
   const ov=xs.filter(x=>x.over>0.001),near=xs.filter(x=>x.over<=0.001&&x.p>=.9);
   const bar=x=>{const w=Math.min(x.p,1.5)/1.5*100;return `<div class="ovr${x.over>0.001?' bad':x.p>=.9?' warn':''}" data-tip="${esc(x.c.name)} · ${fmt(x.n)} מתוך ${x.l} מוניות (${Math.round(x.p*100)}%)"><span class="ol">${opsDot(x.c.id)}${esc(x.c.name)}</span><span class="ot"><i style="width:${w}%"></i><b class="o100" style="inset-inline-start:${100/1.5}%"></b></span><span class="ov num">${x.over>0.001?`+${fmt(x.over)} חריגה`:`${Math.round(x.p*100)}%`}</span></div>`};
-  return `<section class="ovp${ov.length?' has':''}" aria-label="חריגות מהסל"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${ov.length?`⚠ חריגות מהסל: ${ov.length} מבצעים`:'✓ אין חריגות מהסל'}</h3><span class="note">${isCur?'כמו בפס של המבצעים: מוניות שיצאו וגם מוזמנות להמשך החודש, כולל מה שירד מהחודש הקודם':'לפי הסל החודשי הרגיל'}</span></div>
+  return `<section class="ovp${ov.length?' has':''}" aria-label="חריגות מהסל"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${ov.length?`⚠ חריגות מהסל: ${ov.length} מבצעים`:'✓ אין חריגות מהסל'}</h3><span class="note">${isCur?'מוניות שיצאו החודש, מול הסל (כולל מה שירד מהחודש הקודם)':'לפי הסל החודשי הרגיל'}</span></div>
     ${ov.length?`<div class="ovlist">${ov.map(x=>`<div class="ovi">${opsLogo(x.c.id,30)}<div><b>${esc(x.c.name)}</b><div class="note num">נוצלו ${fmt(x.n)} מתוך ${x.l} · <b style="color:var(--bad)">חריגה של ${fmt(x.over)} מוניות (${Math.round((x.p-1)*100)}%)</b>${x.flag?` · ${x.flag} הזמנות נשלחו אחרי שהסל נגמר`:''}${isCur?` · יורד מהסל של החודש הבא`:''}</div></div></div>`).join('')}</div>`:''}
     ${near.length?`<div class="note" style="color:var(--warn)">קרובים לחריגה (90% ומעלה): ${near.map(x=>`${esc(x.c.name)} ${Math.round(x.p*100)}%`).join(' · ')}</div>`:''}
     <div class="ovbars">${xs.map(bar).join('')}</div><div class="note">הקו האנכי מסמן 100% מהסל. מה שמעבר לו הוא חריגה.</div></section>`}
@@ -2106,7 +2109,7 @@ function renderDispatcher(){
 `;return}
   const pend=S.rides.filter(r=>r.status==='pending'&&r.ts>Date.now());
   const sug=suggestions();
-  const hot=S.clients.map(c=>({c,p:used(c.id)/limit(c)})).filter(x=>x.p>=.9).sort((a,b)=>b.p-a.p);
+  const hot=S.clients.map(c=>({c,p:gone(c.id)/limit(c)})).filter(x=>x.p>=.9).sort((a,b)=>b.p-a.p);
   const awn=S.rides.filter(r=>r.status==='awaiting').length,ndn=S.rides.filter(noDrv).length;
   const tabs=[['board','לוח הזמנות',awn+ndn],['line','יישור קו',(lineOf(ymd(new Date(Date.now()+DAY)))?0:(new Date().getHours()>=22?1:0))],['approvals','ממתין להחרגה',pend.length],['ceo','★ מנכ״ל',ceoPending().length],['paxreq','נוסעים חדשים',paxReq().filter(q=>q.status==='pending').length],['quotas','סלים',hot.length],['costs','מעקב והוצאות',0],['calendar','לוח שנה',0],['settings','הגדרות',dispReqOpen().length],['users','סיסמאות',(PW_HELP||[]).length]].filter(([k])=>k==='users'?(ADM&&PROD&&ui.role==='admin'):k==='approvals'||k==='costs'?true:ADM===['ceo','costs','calendar','paxreq','quotas'].includes(k)).filter(([k])=>ui.role!=='ceo'||k==='ceo'||k==='costs').filter(([k])=>ui.role!=='princess'||k!=='ceo');
   if(ADM){const ORD=['calendar','approvals','paxreq','quotas','costs','ceo','users','online'];tabs.sort((a,b)=>ORD.indexOf(a[0])-ORD.indexOf(b[0]))}
@@ -2207,7 +2210,7 @@ function renderDispatcher(){
       <div class="note">${hs.length?`<b>מוניות על חשבון הבית של הנסיכות (${hs.length}) מופיעות בשורה נפרדת ונכללות בסה״כ ההוצאה, אבל לא יורדות מאף סל.</b> `:''}מונית של הנסיכות שלא על חשבון הבית נספרת בשורה של המבצעים שהנוסעים שייכים אליהם. נספרות רק מוניות שכבר בוצעו (וביטולים מאוחרים, שנספרים כאילו המונית יצאה). הזמנות עתידיות וממתינות נכנסות למעקב רק אחרי שהן יוצאות. מונית משותפת מתחלקת בין המבצעים לפי מספר הנוסעים. מונית שעוברת בתחנה צפונית לנתניה נספרת ומתומחרת כצפון. העמוד הזה גלוי רק לסדרן.</div>
 ${finesPanel(cur)}${excPanel(cur)}${ui.role==='admin'&&ui.page==='admin'?actPanel(cur):''}${renderHist(cur)}`;
   }else if(ui.tab==='quotas'){
-    body=`<div class="tablewrap"><table><thead><tr><th>לוגו</th><th>צבע</th><th>שם המבצעים (לחצו לעריכה)</th>${PROD?'':'<th>סיסמת כניסה</th><th>טלפון בוס גדול (משמש כסיסמה שלו)</th>'}<th>סל חודשי</th><th>ירד מהחודש הקודם (מחושב אוטומטית)</th><th>נוצל</th><th>ניצול</th><th></th><th>המבצעים רואים את הסל</th><th>הקלות (פחות מגבלות)</th></tr></thead><tbody>${S.clients.map(c=>{const u=used(c.id),L=limit(c),p=u/L;
+    body=`<div class="tablewrap"><table><thead><tr><th>לוגו</th><th>צבע</th><th>שם המבצעים (לחצו לעריכה)</th>${PROD?'':'<th>סיסמת כניסה</th><th>טלפון בוס גדול (משמש כסיסמה שלו)</th>'}<th>סל חודשי</th><th>ירד מהחודש הקודם (מחושב אוטומטית)</th><th>נוצל</th><th>ניצול</th><th></th><th>המבצעים רואים את הסל</th><th>הקלות (פחות מגבלות)</th></tr></thead><tbody>${S.clients.map(c=>{const u=gone(c.id),L=limit(c),p=u/L;
       return `<tr><td><div class="row" style="gap:6px;flex-wrap:nowrap">${opsLogo(c.id,30)}<label class="btn small" style="display:inline-block;color:var(--ink);font-weight:600">העלאה<input type="file" accept="image/*" data-ologo="${c.id}" id="lg-${c.id}" hidden></label>${c.logo?`<button class="btn small danger" data-ologodel="${c.id}" aria-label="הסרת לוגו">✕</button>`:''}</div></td><td><input type="color" id="col-${c.id}" data-ocolor="${c.id}" value="${opsColor(c.id)}" aria-label="צבע של ${esc(c.name)}" style="width:38px;height:30px;padding:2px"></td><td><input id="nm-${c.id}" data-name="${c.id}" value="${esc(c.name)}" aria-label="שם המבצעים" style="width:160px"></td>${PROD?'':`<td><input id="cpw-${c.id}" data-cpw="${c.id}" value="${esc(c.pw||'')}" style="width:90px" class="num" autocomplete="off" aria-label="סיסמת כניסה של ${esc(c.name)}"></td><td><input id="bph-${c.id}" data-bphone="${c.id}" inputmode="tel" value="${esc(c.bossPhone?fmtPh(c.bossPhone):'')}" placeholder="050-1234567" style="width:118px" class="num" autocomplete="off" aria-label="טלפון הבוס הגדול של ${esc(c.name)}"></td>`}<td><input type="number" min="0" id="q-${c.id}" data-quota="${c.id}" value="${c.quota}" class="num"></td><td class="num">${carryOf(c)||'—'}</td>
         <td class="num">${fmt(u)} / ${L}</td><td style="min-width:120px"><div class="bar"><i class="${p>1?'bad':p>=.9?'warn':''}" style="width:${Math.min(100,p*100)}%"></i><b></b></div></td>
         <td>${p>1?`<span class="st st-late num">חריגה ${fmt(u-L)}</span>`:p>=.9?'<span class="st st-pending">מעל 90%</span>':''}</td><td><label class="row" style="gap:6px;font-weight:400"><input type="checkbox" data-hideq="${c.id}" ${(c.hideQuota??/מגדל|יבא/.test(c.name||''))?'':'checked'}> ${(c.hideQuota??/מגדל|יבא/.test(c.name||''))?'מוסתר':'גלוי'}</label></td><td style="min-width:230px"><div style="display:grid;gap:2px">${PERKS.map(([k,l])=>`<label class="row" style="gap:6px;font-weight:400;flex-wrap:nowrap"><input type="checkbox" data-perk="${c.id}|${k}" ${(c.perks||{})[k]?'checked':''}> ${l}</label>`).join('')}</div></td></tr>`}).join('')}</tbody></table></div>
@@ -2233,7 +2236,7 @@ ${finesPanel(cur)}${excPanel(cur)}${ui.role==='admin'&&ui.page==='admin'?actPane
     ${(()=>{const urg=S.rides.filter(r=>r.status==='awaiting'&&isUrgent(r)).length,lineDue=new Date().getHours()>=22&&!lineOf(ymd(new Date(Date.now()+DAY)));
       const chg=S.rides.filter(r=>r.status==='awaiting'&&r.reconfirm&&r.ts>Date.now()).length;
       const act=[chg?`<button class="alert bad" data-tab="board">✏️ ${chg} הזמנות שהמבצעים שינו ממתינות לאישור מחדש</button>`:'',awn-chg>0?`<button class="alert" data-tab="board">🚕 ${awn-chg} הזמנות חדשות ממתינות לאישורך${urg?` (מתוכן ${urg} ⚡ מתפרצות)`:''}</button>`:'',ndn?`<button class="alert" data-tab="board">🚕 ${ndn} נסיעות מאושרות ממתינות להזנת נהג</button>`:'',lineDue?'<button class="alert" data-tab="line">🌙 הגיע זמן יישור הקו של מחר</button>':'',(()=>{const n=routeTips().length;return n?`<button class="alert" data-tab="board" data-openroutes="1">🧭 ${n} נסיעות עם מסלול שאפשר לקצר</button>`:''})()].filter(Boolean);
-      const st=S.clients.map(c=>{const p=used(c.id)/limit(c),pb=pend.filter(r=>clientsOf(r).includes(c.id)).length;return `<span class="ops-st ${p>1?'bad':p>=.9?'warn':''}" data-tip="${esc(c.name)} · ${fmt(used(c.id))} מתוך ${limit(c)} מוניות${pb?` · ${pb} ממתינות להחרגה (בוס גדול או מנכ״ל)`:''}">${opsDot(c.id)}${esc(c.name)} <b class="num">${Math.round(p*100)}%</b>${p>1?' חריגה':''}${pb?` · ⏳${pb}`:''}</span>`}).join('');
+      const st=S.clients.map(c=>{const p=gone(c.id)/limit(c),pb=pend.filter(r=>clientsOf(r).includes(c.id)).length;return `<span class="ops-st ${p>1?'bad':p>=.9?'warn':''}" data-tip="${esc(c.name)} · ${fmt(gone(c.id))} יצאו מתוך ${limit(c)} מוניות${pb?` · ${pb} ממתינות להחרגה (בוס גדול או מנכ״ל)`:''}">${opsDot(c.id)}${esc(c.name)} <b class="num">${Math.round(p*100)}%</b>${p>1?' חריגה':''}${pb?` · ⏳${pb}`:''}</span>`}).join('');
       return `<div class="agrid"><div class="abox act" role="region" aria-label="התראות לפעולה"><div class="ah">⚡ לפעולה</div>${act.length?`<div class="alerts">${act.join('')}</div>`:'<div class="note">אין כרגע משהו שמחכה לך. 👍</div>'}</div>
         <div class="abox info" role="region" aria-label="התראות לידיעה"><div class="ah">ℹ️ לידיעה · סטטוס המבצעים</div><div class="alerts">${st}</div><div class="note">אחוז ניצול הסל החודשי. ⏳ = נסיעות שממתינות להחרגה של בוס גדול או מנכ״ל.</div></div></div>`})()}
     <section class="panel"><div class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" data-tab="${k}" aria-selected="${ui.tab===k}">${l}${n?`<span class="count ${k==='optimize'?'soft':''}">${n}</span>`:''}</button>`).join('')}</div>${body}</section>`;
