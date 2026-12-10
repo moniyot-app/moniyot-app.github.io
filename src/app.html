@@ -808,6 +808,19 @@ function singleMeter(c){const x=singleDebts(ymd(new Date()).slice(0,7)).find(y=>
       <div class="note">${msg}</div></div>
     <div class="bar thin" role="img" aria-label="נוסע בודד ${P} אחוז מתוך גבול של 25 אחוז"><i class="${cls}" style="width:${Math.min(100,p*100/SC*100)}%"></i><b style="inset-inline-start:${LIM/SC*100}%" title="25%"></b></div>
     <div class="scale num"><span>0%</span><span style="inset-inline-start:${LIM/SC*100}%">25%</span><span style="inset-inline-end:0">50%</span></div></div>`}
+/* the unit's own history table: taxis that went (and late cancellations, which count as if they went), with what each counted in the basket */
+const opsHistRows=(c,mk)=>S.rides.filter(r=>DONE(r)&&moKey(r.ts)===mk&&clientsOf(r).includes(c.id)).sort((a,b)=>b.ts-a.ts);
+const shareTxt=v=>Math.abs(v-1)<1e-9?'1':Math.abs(v-.5)<1e-9?'½':fmt(v);
+function opsHist(c){const now=ymd(new Date()).slice(0,7),mk=(ui.ohMo||{})[c.id]||now;
+  const ks=[...new Set(S.rides.filter(r=>DONE(r)&&clientsOf(r).includes(c.id)).map(r=>moKey(r.ts)).concat(now))].sort().reverse();
+  const L=opsHistRows(c,mk),sh=r=>share(r,c.id),tot=L.reduce((a,r)=>a+sh(r),0),one=r=>r.pax.length===1&&!PZR(r),s1=L.filter(one).reduce((a,r)=>a+sh(r),0);
+  const mn=k=>{const[y,m]=k.split('-');return new Date(+y,+m-1,1).toLocaleDateString('he-IL',{month:'long',year:'numeric'})};
+  const why=r=>[linkHalf(r)?'🔗 מחוברת: חצי מונית':'',clientsOf(r).length>1?`👥 משותפת: החלק שלכם ${Math.round(paxFrac(r,c.id)*100)}%`:'',r.part!=null&&r.part<1?'יציאה מאוחרת: רק החלק שלכם':'',r.status==='late'?'ביטול מאוחר: נספר':'',r.house?'על חשבון הבית':''].filter(Boolean).join(' · ');
+  return `<section class="panel"><div class="row" style="justify-content:space-between;align-items:end;gap:8px;flex-wrap:wrap"><h2 style="margin:0">📋 היסטוריית מוניות</h2>
+    <span class="row" style="gap:8px;align-items:end"><label>חודש<select id="ohmo" data-cid="${c.id}">${ks.map(k=>`<option value="${k}" ${k===mk?'selected':''}>${mn(k)}</option>`).join('')}</select></label>${L.length?`<button class="btn small" data-ohdl="${c.id}">⬇ אקסל</button>`:''}</span></div>
+    <div class="note">רק מוניות שכבר יצאו, וביטולים מאוחרים שנספרים כאילו יצאו. העמודה "בסל" היא כמה כל נסיעה ירדה מהסל שלכם.</div>
+    ${L.length?`<div class="tablewrap"><table><thead><tr><th>מתי</th><th>בסל</th><th>מסלול</th><th>נוסעים</th><th>הערה</th></tr></thead><tbody>${(ui.ohAll?L:L.slice(0,12)).map(r=>`<tr><td class="num" style="white-space:nowrap">${new Date(r.ts).toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})}<br><span class="note">${hm(new Date(r.ts))}</span></td><td class="num"><b>${shareTxt(sh(r))}</b></td><td>${route(r)}</td><td>${r.pax.map(p=>emp(p)).filter(e=>e&&e.cid===c.id).map(e=>esc(e.name)).join(', ')||'—'}${one(r)?' <span class="tag" title="נוסע בודד">👤 בודד</span>':''}</td><td class="note">${why(r)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td><b>סה״כ</b></td><td class="num"><b>${fmt(tot)}</b></td><td colspan="3"><b>${L.length} נסיעות</b>${s1?` · מתוכן נוסע בודד: ${fmt(s1)}`:''}</td></tr></tfoot></table></div>${L.length>12?`<button class="btn small" data-ohall="1" style="margin-top:6px">${ui.ohAll?'הצגת פחות':`הצגת כל ${L.length} הנסיעות`}</button>`:''}`:`<div class="empty">אין עדיין מוניות שיצאו ב${mn(mk)}.</div>`}</section>`}
 function tag(t){return `<span class="tag t-${t}">${TYPE[t]}</span>`}
 function route(r){const s=(r.stops||[]).map(esc);return (r.dir==='to'?[esc(r.dest),...s,esc(baseOf(r))]:[esc(baseOf(r)),...s,esc(r.dest)]).join(' ← ')}
 const mergedStops=(a,b)=>[...new Set([...(a.stops||[]),...(b.dest!==a.dest?[b.dest]:[]),...(b.stops||[])])].filter(x=>x!==a.dest);
@@ -1178,7 +1191,7 @@ function renderManager(c){
   const after=r=>{const v=share({...r,status:'active'},c.id);return (singles+v)/(own+v||1)};
   app.innerHTML=subTabs(c)+`
   <section class="panel"><h2>${esc(c.name)} · בוס גדול</h2>${meter(c)}
-    <div class="split num"><span>${fmt(nAll)} מוניות יצאו מהסל החודש (${done.length} נסיעות)</span><span>· ${shared} משותפות עם מבצעים אחרים</span></div></section>
+    ${(()=>{const hv=done.filter(linkHalf),hs1=hv.filter(r=>r.pax.length===1&&!PZR(r)).length;return `<div class="split num"><span>${fmt(nAll)} מוניות יצאו מהסל החודש (${done.length} נסיעות)</span>${hv.length?`<span>· 🔗 ${hv.length} מהן מחוברות, כל אחת נספרת כחצי מונית</span>`:''}<span>· ${shared} משותפות עם מבצעים אחרים (נספר רק החלק שלכם)</span></div>${hs1?`<div class="note num">בנוסע בודד: ${hs1} נסיעות מחוברות נספרות כחצי מונית כל אחת.</div>`:''}`})()}</section>
   <section class="panel"><h2>נסיעות עם נוסע בודד</h2>
     <div class="meter-top"><div class="big num" style="color:${col(pct)}">${P(pct)}%</div><div class="note num">${fmt(singles)} מתוך ${fmt(own)} מוניות שיצאו החודש · היעד: עד 25%</div></div>
     <div class="bar" role="img" aria-label="${P(pct)} אחוז נסיעות עם נוסע בודד"><i class="${pct>.25?'bad':pct>.2?'warn':''}" style="width:${Math.min(100,pct*100)}%"></i><b style="inset-inline-start:25%" title="25%"></b></div>
@@ -1496,7 +1509,7 @@ function renderClient(){if(ui.bossOnly)ui.sub='manager';if(ui.role==='princess')
     </section>
     <section class="panel" aria-live="polite" id="checkpanel"></section>
   </div>
-  <section class="panel"><h2>ההזמנות שלי</h2><div class="rides">${my.length?groupByDay(my).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}</div>`+rs.map(r=>rideRow(r,'client',c.id)).join('')).join(''):'<div class="empty">אין הזמנות קרובות.</div>'}</div></section>`;
+  <section class="panel"><h2>ההזמנות שלי</h2><div class="rides">${my.length?groupByDay(my).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}</div>`+rs.map(r=>rideRow(r,'client',c.id)).join('')).join(''):'<div class="empty">אין הזמנות קרובות.</div>'}</div></section>${isP(c.id)?'':opsHist(c)}`;
   renderRoute();renderCheck();
 }
 const paxMin=()=>{try{return localStorage.getItem('ram-paxmin')==='1'}catch(_){return !!ui.paxMin}};
@@ -2627,6 +2640,10 @@ document.addEventListener('click',e=>{if(TRAIN&&e.target.id==='trainreset'){try{
   if(t.dataset.seen){const r=S.rides.find(x=>x.id===t.dataset.seen);(r.seenBy??=[]).push(ui.cid);save();render();return}
   if(t.dataset.seenall){notices(ui.cid).forEach(r=>(r.seenBy??=[]).push(ui.cid));save();render();return}
   if(t.dataset.grole){ui.grole=t.dataset.grole;render();scrollTo(0,0);return}
+  if(t.dataset.ohall){ui.ohAll=!ui.ohAll;render();return}
+  if(t.dataset.ohdl){const c=client(t.dataset.ohdl),mk=(ui.ohMo||{})[c.id]||ymd(new Date()).slice(0,7),q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+    const rows=opsHistRows(c,mk).map(r=>[ymd(new Date(r.ts)),hm(new Date(r.ts)),route(r).replace(/&[a-z#0-9]+;/g,''),r.pax.map(p=>emp(p)).filter(e=>e&&e.cid===c.id).map(e=>e.name).join(', '),r.pax.length===1&&!PZR(r)?'כן':'',+share(r,c.id).toFixed(2),linkHalf(r)?'מחוברת (חצי)':clientsOf(r).length>1?'משותפת':r.status==='late'?'ביטול מאוחר':'']);
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+[['תאריך','שעה','מסלול','נוסעים','נוסע בודד','בסל','הערה'],...rows].map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=`היסטוריה-${c.name}-${mk}.csv`;document.body.appendChild(a);a.click();a.remove();return}
   if(t.dataset.story){storyOpen(t.dataset.story);return}
   if(t.dataset.goto){const[pg,sub]=t.dataset.goto.split('-');if(pg==='ops'){ui.page='client';ui.sub=sub==='pax'?'pax':sub==='merge'?'merge':sub==='boss'?'manager':sub==='plan'||sub==='cal'?'plan':'orders'}else if(pg==='adm'){ui.page='admin';ui.tab=sub||'calendar'}else{ui.page='dispatcher';ui.tab=sub||'board'}render();scrollTo(0,0);return}
   if(t.dataset.welcome){ui.welcome=false;try{localStorage.setItem('taxi-welcome','0')}catch(_){}if(t.dataset.welcome==='guide'){ui.page='guide';ui.grole='ops'}render();return}
@@ -2955,6 +2972,7 @@ document.addEventListener('change',e=>{const t=e.target,d=ui.draft;
   if(t.dataset.name){const v=t.value.trim();if(v){client(t.dataset.name).name=v;save();toast('השם עודכן');render()}else t.value=client(t.dataset.name).name;return}
   if(t.id==='linedate'){ui.lineDate=t.value;render();return}
   if(t.id==='costmonth'){ui.costMonth=t.value;render();return}
+  if(t.id==='ohmo'){(ui.ohMo??={})[t.dataset.cid]=t.value;render();return}
   if(t.dataset.price){S.prices[t.dataset.price]=Math.max(0,+t.value||0);save();toast('המחיר עודכן');render();return}
   if(t.dataset.ologo){const f=t.files&&t.files[0],cid=t.dataset.ologo;if(!f)return;const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const cv=document.createElement('canvas'),z=96;cv.width=cv.height=z;const g=cv.getContext('2d'),k=Math.max(z/im.width,z/im.height);g.drawImage(im,(z-im.width*k)/2,(z-im.height*k)/2,im.width*k,im.height*k);client(cid).logo=cv.toDataURL('image/png');save();toast('הלוגו עודכן');render()};im.onerror=()=>toast('לא הצלחנו לקרוא את התמונה');im.src=rd.result};rd.readAsDataURL(f);return}
   if(t.dataset.hhouse){if(!HADM())return;if(!MGR())return;const r=S.rides.find(x=>x.id===t.dataset.hhouse);if(!r)return;r.house=t.checked;save();toast(t.checked?'סומנה על חשבון הבית: לא יורדת מאף סל':'הוחזרה לסל של המבצעים');render();return}
