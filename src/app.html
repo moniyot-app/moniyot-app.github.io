@@ -965,8 +965,8 @@ function renderReset(){return `<div class="panel" style="margin-top:24px"><h3>�
   <div class="note"><b>מחיקת הזמנות:</b> מוחק את כל ההזמנות (כולל היסטוריה ותחקירים) בכל המבצעים. הנוסעים נשארים.<br><b>איפוס מלא:</b> מוחק גם את כל הנוסעים ובקשות הנוסעים.<br>בשתי האפשרויות נשארים המבצעים והסלים, לוח השנה, התכנון החודשי, ההגדרות והסיסמאות. אי אפשר לבטל. כדאי להוריד קודם את ההיסטוריה ב"מעקב והוצאות".</div>
   <div class="row" style="gap:8px;margin-top:8px"><input id="rstconf" placeholder='הקלידו "איפוס" לאישור' style="width:180px"><button class="btn small danger" data-reset="rides">מחיקת הזמנות</button><button class="btn small danger" data-reset="all">איפוס מלא</button></div></div>`}
 /* approved, but the dispatcher has not entered the driver yet: also waiting for him */
-/* an order still waiting for the dispatcher: upcoming, or one whose time passed without approval (last 2 weeks) — the board lists both, so the count and the list agree */
-const stale0=r=>r.status==='awaiting'&&r.ts>Date.now()-14*DAY;
+/* an order still waiting for the dispatcher, counted only while it is on the board (until 2 hours after its time) — after the ride it disappears from both */
+const stale0=r=>r.status==='awaiting'&&r.ts>Date.now()-2*H;
 const noDrv=r=>r.status==='active'&&r.ts>Date.now()&&!(r.driverName||r.driverPhone);
 function statusOf(r){return statusOf0(r)+(r.restored?`<span class="st st-pending" title="${esc(r.restored.note||'')}" style="margin-inline-start:4px">🛟 שוחזרה חלקית${r.restored.paxCount?` · היו ${r.restored.paxCount} נוסעים`:''}</span>`:'')}
 function statusOf0(r){if(r.expired)return '<span class="st st-cancelled">✕ לא אושרה בזמן</span>';
