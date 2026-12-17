@@ -967,6 +967,9 @@ function renderReset(){return `<div class="panel" style="margin-top:24px"><h3>�
   <div class="row" style="gap:8px;margin-top:8px"><input id="rstconf" placeholder='הקלידו "איפוס" לאישור' style="width:180px"><button class="btn small danger" data-reset="rides">מחיקת הזמנות</button><button class="btn small danger" data-reset="all">איפוס מלא</button></div></div>`}
 /* approved, but the dispatcher has not entered the driver yet: also waiting for him */
 /* an order still waiting for the dispatcher, counted only while it is on the board (until 2 hours after its time) — after the ride it disappears from both */
+/* cancelled rides are hidden from the lists; one button shows them again (late cancellations, which count, stay visible) */
+const cxHide=L=>ui.showCx?L:L.filter(r=>r.status!=='cancelled');
+const cxBtn=L=>{const n=L.filter(r=>r.status==='cancelled').length;return n?`<button class="btn small" data-showcx="1" style="margin:4px 0 8px">${ui.showCx?'הסתרת המבוטלות':`הצגת ${n} מבוטלות`}</button>`:''};
 const stale0=r=>r.status==='awaiting'&&r.ts>Date.now()-2*H;
 const noDrv=r=>r.status==='active'&&r.ts>Date.now()&&!(r.driverName||r.driverPhone);
 function statusOf(r){return statusOf0(r)+(r.restored?`<span class="st st-pending" title="${esc(r.restored.note||'')}" style="margin-inline-start:4px">🛟 שוחזרה חלקית${r.restored.paxCount?` · היו ${r.restored.paxCount} נוסעים`:''}</span>`:'')}
@@ -1491,7 +1494,7 @@ function renderClient(){if(ui.bossOnly)ui.sub='manager';if(ui.role==='princess')
   if(ui.sub==='smart'){renderSmart(c);return}
   const emps=S.employees.filter(e=>(isP(c.id)||e.cid===c.id)&&!e.removed);
   const d=ui.draft;
-  const my=S.rides.filter(r=>(isP(c.id)?r.by===PID:r.pax.some(p=>emp(p)?.cid===c.id))&&r.ts>Date.now()-DAY).sort((a,b)=>a.ts-b.ts);
+  const my0=S.rides.filter(r=>(isP(c.id)?r.by===PID:r.pax.some(p=>emp(p)?.cid===c.id))&&r.ts>Date.now()-DAY).sort((a,b)=>a.ts-b.ts),my=cxHide(my0);
   app.innerHTML=subTabs(c)+`
   ${isP(c.id)||hideQ(c)?'':`<section class="panel"><h2>${esc(c.name)}</h2>${meter(c)}</section>`}
   <div class="grid2">
@@ -1512,7 +1515,7 @@ function renderClient(){if(ui.bossOnly)ui.sub='manager';if(ui.role==='princess')
     </section>
     <section class="panel" aria-live="polite" id="checkpanel"></section>
   </div>
-  <section class="panel"><h2>ההזמנות שלי</h2><div class="rides">${my.length?groupByDay(my).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}</div>`+rs.map(r=>rideRow(r,'client',c.id)).join('')).join(''):'<div class="empty">אין הזמנות קרובות.</div>'}</div></section>${isP(c.id)?'':opsHist(c)}`;
+  <section class="panel"><h2>ההזמנות שלי</h2>${cxBtn(my0)}<div class="rides">${my.length?groupByDay(my).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}</div>`+rs.map(r=>rideRow(r,'client',c.id)).join('')).join(''):'<div class="empty">אין הזמנות קרובות.</div>'}</div></section>${isP(c.id)?'':opsHist(c)}`;
   renderRoute();renderCheck();
 }
 const paxMin=()=>{try{return localStorage.getItem('ram-paxmin')==='1'}catch(_){return !!ui.paxMin}};
@@ -2139,8 +2142,8 @@ function renderDispatcher(){
   let body='';
   if(ui.tab==='board'){
     /* by pick-up time (what the dispatcher books), not by arrival or by when it was ordered */
-    const pk=r=>{const t=startTs(r);return isNaN(t)?r.ts:t};const up=S.rides.filter(r=>(r.ts>Date.now()-2*H||stale0(r))&&r.status!=='merged').sort((a,b)=>pk(a)-pk(b)||a.ts-b.ts);
-    body=`${drvList()}${RO()?'<div class="tip">👁 צפייה בלבד: כאן רואים את הסטטוס של כל ההזמנות והנהגים. אישור הזמנות ופרטי נהג נעשים על ידי הסדרן.</div>':''}<div class="rides">${up.length?groupByDay(up,pk).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}<span class="note">${rs.filter(r=>!['cancelled'].includes(r.status)).length} מוניות</span></div>`+rs.map(r=>rideRow(r,'disp')).join('')).join(''):'<div class="empty">אין נסיעות קרובות.</div>'}</div>`;
+    const pk=r=>{const t=startTs(r);return isNaN(t)?r.ts:t};const up0=S.rides.filter(r=>(r.ts>Date.now()-2*H||stale0(r))&&r.status!=='merged').sort((a,b)=>pk(a)-pk(b)||a.ts-b.ts),up=cxHide(up0);
+    body=`${drvList()}${RO()?'<div class="tip">👁 צפייה בלבד: כאן רואים את הסטטוס של כל ההזמנות והנהגים. אישור הזמנות ופרטי נהג נעשים על ידי הסדרן.</div>':''}${cxBtn(up0)}<div class="rides">${up.length?groupByDay(up,pk).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}<span class="note">${rs.filter(r=>!['cancelled'].includes(r.status)).length} מוניות</span></div>`+rs.map(r=>rideRow(r,'disp')).join('')).join(''):'<div class="empty">אין נסיעות קרובות.</div>'}</div>`;
   }else if(ui.tab==='online'){body=renderOnline();
   }else if(ui.tab==='users'){body=renderUsers();
   }else if(ui.tab==='ceo'){body=ui.ceoAuthed?renderCeo():PROD?'<div class="empty">אישור נסיעות לילה שמור למנכ״ל. המשתמש שלך לא מוגדר כמנכ״ל.</div>':`<form class="gate ceo-panel panel" id="ceogate2"><h3>★ אזור המנכ״ל</h3><div class="note">אישור נסיעות לילה שמור למנכ״ל בלבד. הכניסה בסיסמת מנכ״ל (בדוגמה: 9999).</div><label>סיסמת מנכ״ל<input type="password" id="ceopw2"></label><div class="note" id="ceoerr2" style="color:var(--bad)" hidden>סיסמה שגויה.</div><button class="btn primary">כניסה</button></form>`;
@@ -2648,6 +2651,7 @@ document.addEventListener('click',e=>{if(TRAIN&&e.target.id==='trainreset'){try{
   if(t.dataset.seen){const r=S.rides.find(x=>x.id===t.dataset.seen);(r.seenBy??=[]).push(ui.cid);save();render();return}
   if(t.dataset.seenall){notices(ui.cid).forEach(r=>(r.seenBy??=[]).push(ui.cid));save();render();return}
   if(t.dataset.grole){ui.grole=t.dataset.grole;render();scrollTo(0,0);return}
+  if(t.dataset.showcx){ui.showCx=!ui.showCx;render();return}
   if(t.dataset.ohall){ui.ohAll=!ui.ohAll;render();return}
   if(t.dataset.ohdl){const c=client(t.dataset.ohdl),mk=(ui.ohMo||{})[c.id]||ymd(new Date()).slice(0,7),q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
     const rows=opsHistRows(c,mk).map(r=>[ymd(new Date(r.ts)),hm(new Date(r.ts)),route(r).replace(/&[a-z#0-9]+;/g,''),r.pax.map(p=>emp(p)).filter(e=>e&&e.cid===c.id).map(e=>e.name).join(', '),r.pax.length===1&&!PZR(r)?'כן':'',+share(r,c.id).toFixed(2),linkHalf(r)?'מחוברת (חצי)':clientsOf(r).length>1?'משותפת':r.status==='late'?'ביטול מאוחר':'']);
