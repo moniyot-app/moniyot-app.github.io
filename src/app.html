@@ -967,9 +967,11 @@ function renderReset(){return `<div class="panel" style="margin-top:24px"><h3>�
   <div class="row" style="gap:8px;margin-top:8px"><input id="rstconf" placeholder='הקלידו "איפוס" לאישור' style="width:180px"><button class="btn small danger" data-reset="rides">מחיקת הזמנות</button><button class="btn small danger" data-reset="all">איפוס מלא</button></div></div>`}
 /* approved, but the dispatcher has not entered the driver yet: also waiting for him */
 /* an order still waiting for the dispatcher, counted only while it is on the board (until 2 hours after its time) — after the ride it disappears from both */
-/* cancelled rides are hidden from the lists; one button shows them again (late cancellations, which count, stay visible) */
-const cxHide=L=>ui.showCx?L:L.filter(r=>r.status!=='cancelled');
-const cxBtn=L=>{const n=L.filter(r=>r.status==='cancelled').length;return n?`<button class="btn small" data-showcx="1" style="margin:4px 0 8px">${ui.showCx?'הסתרת המבוטלות':`הצגת ${n} מבוטלות`}</button>`:''};
+/* cancelled rides: once their time passed they leave the lists for good (late cancellations too — the history keeps them);
+   upcoming cancelled ones are hidden behind one button (an upcoming late cancellation stays visible, it counts in the basket) */
+const cxGone=r=>['cancelled','late'].includes(r.status)&&r.ts<Date.now();
+const cxHide=L=>L.filter(r=>!cxGone(r)&&(ui.showCx||r.status!=='cancelled'));
+const cxBtn=L=>{const n=L.filter(r=>r.status==='cancelled'&&!cxGone(r)).length;return n?`<button class="btn small" data-showcx="1" style="margin:4px 0 8px">${ui.showCx?'הסתרת המבוטלות':`הצגת ${n} מבוטלות`}</button>`:''};
 const stale0=r=>r.status==='awaiting'&&r.ts>Date.now()-2*H;
 const noDrv=r=>r.status==='active'&&r.ts>Date.now()&&!(r.driverName||r.driverPhone);
 function statusOf(r){return statusOf0(r)+(r.restored?`<span class="st st-pending" title="${esc(r.restored.note||'')}" style="margin-inline-start:4px">🛟 שוחזרה חלקית${r.restored.paxCount?` · היו ${r.restored.paxCount} נוסעים`:''}</span>`:'')}
