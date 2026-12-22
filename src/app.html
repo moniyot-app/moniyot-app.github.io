@@ -1547,7 +1547,7 @@ async function gcLook(a,c){const q=gcClean(a),city=(c||'').replace(/\s*[–—-]
     await new Promise(z=>setTimeout(z,1100));R=await get(`street=${encodeURIComponent(q)}`);const o=R.find(r=>gcWhere(r));
     return o?{k:'other',where:gcWhere(o)}:{k:'missing'}}
   catch(_){return {k:'unk'}}finally{clearTimeout(tm)}}
-const gcNow=()=>{const L=[],add=pt=>{if(pt&&pt.addr&&pt.city&&['ok','warn'].includes(addrSane(pt.addr).k))L.push([pt.addr,pt.city])};(ui.draft?.pts||[]).forEach(add);(ui.smart?.plan||[]).forEach(x=>!x.booked&&(x.d.pts||[]).forEach(add));return L};
+const gcNow=()=>{const L=[],add=pt=>{if(pt&&pt.addr&&pt.city&&['ok','warn'].includes(addrSane(pt.addr).k))L.push([pt.addr,pt.city])};(ui.draft?.pts||[]).forEach(add);(ui.smart?.plan||[]).forEach(x=>!x.booked&&(x.d.pts||[]).forEach(add));(ui.wa?.pts||[]).forEach(add);return L};
 function gcAsk(){clearTimeout(gcT);gcT=setTimeout(gcFlush,800)}
 async function gcFlush(){if(gcRunning)return;gcRunning=true;try{for(;;){const nx=gcNow().find(([a,c])=>!GC[gcKey(a,c)]&&!GCP.has(gcKey(a,c)));if(!nx)break;const k=gcKey(...nx);GCP.add(k);
     const res=await gcLook(...nx);GCP.delete(k);if(res.k==='unk'){GC[k]={k:'unk',tmp:1}}else{GC[k]={...res,at:Date.now()};try{const ks=Object.keys(GC).filter(x=>!GC[x].tmp);if(ks.length>400)ks.sort((x,y)=>GC[x].at-GC[y].at).slice(0,100).forEach(x=>delete GC[x]);localStorage.setItem('geoc-v1',JSON.stringify(Object.fromEntries(Object.entries(GC).filter(([,v])=>!v.tmp))))}catch(_){}}
@@ -1556,6 +1556,7 @@ async function gcFlush(){if(gcRunning)return;gcRunning=true;try{for(;;){const nx
 function gcGet(a,c){if(!a||!c||!['ok','warn'].includes(addrSane(a).k)||typeof fetch!=='function')return null;const k=gcKey(a,c);if(GC[k])return GC[k];gcAsk();return {k:'wait'}}
 function gcDone(){const d=ui.draft;
   if(d&&document.getElementById('checkpanel')){(d.pts||[]).forEach((pt,i)=>{const ah=document.getElementById('pah-'+i);if(ah)ah.innerHTML=addrHint(pt.addr,pt.city)});renderCheck(true)}
+  if(ui.wa&&ui.wa.txt&&document.getElementById('wapanel')&&document.activeElement?.id!=='wa-txt')render(); /* the WhatsApp order waits for the map check too */
   if(ui.smart&&ui.smart.plan&&ui.page==='client'&&ui.sub==='smart'){ui.smart.plan.forEach(x=>{if(!x.booked)smCheck(x)});const f=document.activeElement;if(!(f&&f.dataset&&f.dataset.smaddr!=null))render()}}
 const gcTxt=(g,c)=>!g?'':g.k==='ok'?` · <span style="color:var(--ok);font-weight:700">✓ נמצאה במפה ב${esc(c)}</span>`:g.k==='wait'?' · <span class="note">⏳ בודקים במפה…</span>':g.k==='lm'?` · <span style="color:var(--warn);font-weight:700">! נקודת הציון לא נמצאה במפה. ודאו שהיא ב${esc(c)}</span>`:g.k==='unk'?' · <span class="note">לא נבדקה במפה (אין חיבור)</span>':` · <span style="color:var(--bad);font-weight:700">✕ לא נמצאה ב${esc(c)}${g.where?`. יש כתובת כזאת ב${esc(g.where)}`:''}</span>`;
 function syncDraft(d){const P=d.pts||(d.pts=[{city:S.destinations[0]||'',addr:''}]);
@@ -1631,8 +1632,9 @@ const sleepHrs=()=>{const h=new Date().getHours();return h>=22||h<7},SLP=()=>sle
 const LATEMIN=10,lateEdit=r=>startTs(r)-Date.now()<3*H;
 const canEdit=r=>['pending','awaiting','active'].includes(r.status)&&startTs(r)-Date.now()>=LATEMIN*MIN&&(isP(ui.cid)?r.by===PID:clientsOf(r).includes(ui.cid));
 function draftFromRide(r){const pts=(r.dir==='to'?[r.dest,...(r.stops||[])]:[...(r.stops||[]),r.dest]).map(c=>({city:c,addr:''}));
-  r.pax.forEach(p=>{const i=pts.findIndex(x=>x.city===ptOf(r,p));if(i>=0&&!pts[i].addr)pts[i].addr=(r.addr||{})[p]||''});
-  const pidx={};r.pax.forEach(p=>{pidx[p]=Math.max(0,pts.findIndex(x=>x.city===ptOf(r,p)))});const t=new Date(r.ts);
+  /* two stops in the same city: each passenger goes back to the stop with his own address */
+  const pidx={};r.pax.forEach(p=>{const c=ptOf(r,p),a=((r.addr||{})[p]||'').trim();let i=pts.findIndex(x=>x.city===c&&x.addr===a);if(i<0){i=pts.findIndex(x=>x.city===c&&!x.addr&&!x.used);if(i>=0){pts[i].addr=a;pts[i].used=1}}if(i<0)i=pts.findIndex(x=>x.city===c);pidx[p]=Math.max(0,i)});
+  pts.forEach(x=>delete x.used);const t=new Date(r.ts);
   return {...ui.draft,date:ymd(t),time:hm(t),dir:r.dir,pts,pidx,pax:[...r.pax],lead:r.lead,base:r.base||'',baseOn:!!r.base,reason:r.reason||'',northWhy:r.northWhy||'',house:!!r.house}}
 /* what the ops changed in their last edit: [label, before, after] */
 function chgLines(r){const c=(r.changes||[]).slice(-1)[0];if(!c)return [];const p=c.prev,o=[],nm=x=>emp(x)?.name||'',same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -1750,7 +1752,7 @@ function rideRow(r,mode,cid){if(mode==='disp'&&RO())mode='dview';
   </div></details>`;
   const wait=DSP&&live&&r.status==='pending'&&ui.tab!=='approvals'; /* still waiting for the big boss / CEO: faded, so nobody books it by mistake */
   return `<div class="ride ${dead||past?'dim':''}"${wait?' style="opacity:.5;filter:grayscale(.6)" title="ממתינה לאישור. לא להזמין מונית עדיין"':''}>${wait?'<div style="grid-column:1/-1;font-weight:700;color:var(--warn)">⏳ ממתינה לאישור בוס גדול / מנכ״ל. לא להזמין מונית עדיין</div>':''}${stripe(cls)}<div class="t num">${SHOWD?`<div style="font-family:var(--font-body);font-size:.72rem;font-weight:700;color:var(--accent-ink,var(--ink));margin-bottom:2px;white-space:nowrap">${dayLabel(ymd(new Date(DSP&&s?s.start:r.ts)))}</div>`:''}${hm(new Date(DSP&&s?s.start:r.ts))}<div class="note" style="font-family:var(--font-body);font-weight:400;font-size:.72rem">${DSP&&s?'איסוף':r.dir==='to'?'הגעה':'יציאה'}</div>${DSP&&s?`<div class="note num" title="שעת ההגעה ליעד" style="font-weight:400;font-size:.72rem;margin-top:4px;opacity:.8">הגעה ${hm(new Date(s.end))}</div>`:''}</div>
-    <div style="min-width:0;display:grid;gap:3px"><div class="row" style="gap:6px"><span class="logos">${cls.map(c=>opsTag(c,22)).join('')}</span><span class="route">${route(r)}</span>${isUrgent(r)&&!dead?'<span class="st st-late">⚡</span>':''}${statusOf(r)}${r.status==='awaiting'&&r.ts<Date.now()?'<span class="st st-late">⏰ הזמן עבר בלי אישור הסדרן</span>':''}${linkOf(r)?`<span class="st st-active">🔗 מחוברת ${linkOf(r).dir==='from'?'ליציאה מרמון':'להגעה לרמון'} ${hm(new Date(linkOf(r).ts))}${linkHalf(r)?' · חצי מונית בסל':''}</span>`:DSP&&mode==='disp'&&!dead&&linkCands(r).length?'<span class="st st-new">🔗 אפשר לחבר</span>':''}${mode==='disp'&&!(dead&&r.status!=='late')?`<span class="note num">${money(cost(r))}</span>`:''}</div>
+    <div style="min-width:0;display:grid;gap:3px"><div class="row" style="gap:6px"><span class="logos">${cls.map(c=>opsTag(c,22)).join('')}</span><span class="route">${route(r)}</span>${isUrgent(r)&&!dead?'<span class="st st-late">⚡</span>':''}${statusOf(r)}${r.status==='awaiting'&&r.ts<Date.now()?'<span class="st st-late">⏰ הזמן עבר בלי אישור הסדרן</span>':''}${r.wa?'<span class="tag" title="הגיע בהודעת וואטסאפ דרך הסדרן">📱 מוואטסאפ</span>':''}${linkOf(r)?`<span class="st st-active">🔗 מחוברת ${linkOf(r).dir==='from'?'ליציאה מרמון':'להגעה לרמון'} ${hm(new Date(linkOf(r).ts))}${linkHalf(r)?' · חצי מונית בסל':''}</span>`:DSP&&mode==='disp'&&!dead&&linkCands(r).length?'<span class="st st-new">🔗 אפשר לחבר</span>':''}${mode==='disp'&&!(dead&&r.status!=='late')?`<span class="note num">${money(cost(r))}</span>`:''}</div>
       ${r.house?'<span class="st st-active" style="justify-self:start">🏠 על חשבון הבית · לא יורדת מאף סל</span>':''}${DSP&&s?`<div class="r2" style="font-weight:700">🚕 ${r.dir==='to'?`איסוף: ${esc(s.stops[0].pt)} <span class="num" style="background:var(--accent-soft);padding:1px 6px;border-radius:6px">${hm(new Date(s.start))}</span>${s.stops.length>1?` <span style="font-weight:400">← ${s.stops.slice(1).map(x=>esc(x.pt)).join(' ← ')}</span>`:''}`:`איסוף מ${esc(baseOf(r))} <span class="num" style="background:var(--accent-soft);padding:1px 6px;border-radius:6px">${hm(new Date(s.start))}</span>`}</div>`:''}${r.northWhy&&!needBox(r,mode,DSP)?`<div class="r2" style="color:var(--biz);font-weight:600">⬆ נסיעה מהצפון: ${esc(r.northWhy)}</div>`:''}${DSP&&['awaiting','pending'].includes(r.status)&&(r.northWhy||hasNorth(r))&&!needBox(r,mode,DSP)?(w=>`<div class="r2 ncard" role="alert"><b>⚠ לבדוק שזו לא מונית במקום תובלה</b>${w?` · יש ${w.kind==='bus'?'מיניבוס':'טיסה'} ב־${w.from} באותו יום`:''}</div>`)(northWinHit(r)):''}${expSoon(r)?`<div class="r2" style="color:var(--bad);font-weight:700">⏰ נשארה פחות משעה לאשר: בלי אישור עד ${hm(new Date(startTs(r)-EXPH*H))} ההזמנה תידחה אוטומטית</div>`:r.status==='pending'?`<div class="r2 note">אפשר לאשר עד ${dmy(startTs(r)-EXPH*H)} ${hm(new Date(startTs(r)-EXPH*H))} (3 שעות לפני האיסוף)</div>`:''}${(r.reconfirm||paxNew(r))&&(r.changes||[]).length&&(mode==='disp'||mode==='dview'||mode==='client')&&!dead?chgBox(r,mode):''}${needBox(r,mode,DSP)?needBox(r,mode,DSP):r.excWhy&&r.excWhy.length?`<div class="r2" style="color:var(--warn);font-weight:600">⚡ חריגה מהמגבלות${r.status==='pending'?' · ממתינה לאישור הבוס הגדול':''}: ${r.excWhy.map(esc).join(' · ')}</div>`:''}<div class="note r2">👥 ${names}${s&&!DSP?` · ${r.dir==='to'?'איסוף':'יציאה'} <b class="num">${hm(new Date(s.start))}</b>`:''}${drv?` · 🚕 ${driverTxt(r)}`:''}</div>
       ${askBox(r,mode,dead)}${r.reason&&(mode==='ceo'||mode==='mgr')?`<div class="reason">📝 ${esc(r.reason)}</div>`:''}${live&&(mode==='disp'||mode==='client')?earlyBox(r,mode):''}${drvForm}${more}</div>
     <div class="acts">${acts}</div>${late}</div>`;
@@ -2145,7 +2147,7 @@ function renderDispatcher(){
   if(ui.tab==='board'){
     /* by pick-up time (what the dispatcher books), not by arrival or by when it was ordered */
     const pk=r=>{const t=startTs(r);return isNaN(t)?r.ts:t};const up0=S.rides.filter(r=>(r.ts>Date.now()-2*H||stale0(r))&&r.status!=='merged').sort((a,b)=>pk(a)-pk(b)||a.ts-b.ts),up=cxHide(up0);
-    body=`${drvList()}${RO()?'<div class="tip">👁 צפייה בלבד: כאן רואים את הסטטוס של כל ההזמנות והנהגים. אישור הזמנות ופרטי נהג נעשים על ידי הסדרן.</div>':''}${cxBtn(up0)}<div class="rides">${up.length?groupByDay(up,pk).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}<span class="note">${rs.filter(r=>!['cancelled'].includes(r.status)).length} מוניות</span></div>`+rs.map(r=>rideRow(r,'disp')).join('')).join(''):'<div class="empty">אין נסיעות קרובות.</div>'}</div>`;
+    body=`${drvList()}${RO()?'<div class="tip">👁 צפייה בלבד: כאן רואים את הסטטוס של כל ההזמנות והנהגים. אישור הזמנות ופרטי נהג נעשים על ידי הסדרן.</div>':''}${waPanel()}${cxBtn(up0)}<div class="rides">${up.length?groupByDay(up,pk).map(([ds,rs])=>`<div class="day">${dayLabel(ds)}${isFree(ds)?' <span class="tag t-day">יום מוניות</span>':''}<span class="note">${rs.filter(r=>!['cancelled'].includes(r.status)).length} מוניות</span></div>`+rs.map(r=>rideRow(r,'disp')).join('')).join(''):'<div class="empty">אין נסיעות קרובות.</div>'}</div>`;
   }else if(ui.tab==='online'){body=renderOnline();
   }else if(ui.tab==='users'){body=renderUsers();
   }else if(ui.tab==='ceo'){body=ui.ceoAuthed?renderCeo():PROD?'<div class="empty">אישור נסיעות לילה שמור למנכ״ל. המשתמש שלך לא מוגדר כמנכ״ל.</div>':`<form class="gate ceo-panel panel" id="ceogate2"><h3>★ אזור המנכ״ל</h3><div class="note">אישור נסיעות לילה שמור למנכ״ל בלבד. הכניסה בסיסמת מנכ״ל (בדוגמה: 9999).</div><label>סיסמת מנכ״ל<input type="password" id="ceopw2"></label><div class="note" id="ceoerr2" style="color:var(--bad)" hidden>סיסמה שגויה.</div><button class="btn primary">כניסה</button></form>`;
@@ -2279,6 +2281,7 @@ const G={
    {h:'⚡ תכנון חכם: הרבה נוסעים, שעה אחת',go:'ops-smart',steps:['בלשונית "⚡ תכנון חכם" בוחרים תאריך ושעה (למשל שעת תחילת העבודה), ומסמנים את הנוסעים. "סימון הכל" מסמן את כולם.','ליד כל נוסע מופיעה העיר שממנה נסע בפעם האחרונה. אפשר לשנות.','רוצים גם את החזרה? מסמנים "גם חזרה הביתה בסיום יום העבודה" ובוחרים שעת סיום משותפת. המערכת מתכננת גם את מוניות החזור, ומזמינה הלוך וחזור יחד.','לוחצים "⚡ תכנון המוניות". המערכת מחלקת למספר המוניות הקטן ביותר: נוסעים מאותה עיר או מעיר שעד 10 ק״מ מהמסלול נוסעים יחד, בלי להאריך לאף אחד את הנסיעה ביותר מכ־15 דקות, ובסדר התחנות הקצר ביותר.','המערכת מתחשבת בסוג היום: ביום קרקעי כל מונית נבנית סביב נוסע ביזנס, וביום אווירי תיירים משובצים רק עם ביזנס או פרימיום. נוסע שאין איתו מי שיכול לנסוע, מופיע ב"לא שובצו" עם הסיבה. גם כשאיחוד מאריך למישהו את הנסיעה יותר מדי, המערכת מפצלת למוניות נפרדות.','🚐 ביום קרקעי המערכת לוקחת את שעות המיניבוס של אותו יום מלוח השנה. מיניבוס מתאים להלוך כשהוא מגיע עד שעה לפני השעה שבחרתם או עד חצי שעה אחריה, ולחזור כשהוא יוצא עד חצי שעה לפני או עד שעה אחרי. משובצים בו רק מי שגרים בתל אביב והסביבה הצמודה (עד 5 ק״מ מתחנות תל אביב, דניאל פריש והשלום) או עד 10 ק״מ ממחנה חצור. תיירים קודם. פרימיום וביזנס עוברים למיניבוס רק כשזה חוסך מונית. "במונית" מחזיר נוסע למונית, ו"וואטסאפ" שולח לו את התחנה והשעה. אפשר לכבות בתיבה "לשבץ במיניבוס".','בכל מונית בודקים את הכתובות בתחנות ומשלימים מה שחסר. נסיעה שמתחילה לפני 05:00 צריכה פירוט לנסיעת לילה.','"הזמנת כל המוניות התקינות" מזמין הכל בלחיצה. מונית שצריכה תיקון אפשר לפתוח ב"עריכה בטופס".']},
    {h:'מה קורה אחרי ששולחים',steps:['נסיעה רגילה עוברת ישר לסדרן.','נסיעה שצריכה החרגה מחכה קודם לאישור: נוסע בודד ← הבוס הגדול. נסיעת לילה (23:00–05:00) ← המנכ״ל. 4 נוסעים ← מסמנים בעצמכם "המבצעים מאשרים" לפני השליחה.','הסדרן מזמין את המונית ומאשר. בראש העמוד קופצת התראה 🔔 "המונית הוזמנה".','כשמגיעים פרטי הנהג תקבלו את השם והטלפון שלו.','"הבנתי" מסתיר התראה שכבר ראיתם.']},
    {h:'📱 שליחת פרטי הנסיעה לנוסעים',go:'ops',steps:['כשמגיעים פרטי הנהג, בהתראה למעלה מופיע "📱 שליחה לנוסעים". אפשר גם לפתוח "פרטים" ליד הנסיעה.','ב"הודעה לנוסעים" לוחצים ליד כל נוסע "וואטסאפ" או "SMS".','ההודעה נפתחת מוכנה בטלפון שלכם: שעה, מסלול, מאיפה נאסף, פרטי הנהג, האחראי/ת וקישור קצר להוספה ליומן. לוחצים "שליחה".','ליד מי שקיבל מופיע ✓ נשלח, ולמעלה כמה נשלחו מתוך כמה.'],tip:'נוסע בלי טלפון במאגר לא יופיע ברשימה. עדכנו לו טלפון בלשונית "נוסעים".'},
+   {h:'אין גישה לאפליקציה? הודעת וואטסאפ',go:'ops',steps:['שולחים לסדרן הודעת וואטסאפ שמתחילה ב־#רמוניות, בדיוק לפי התבנית: כל פרט בשורה משלו.','הזמנה: #רמוניות הזמנה, ואז השורות מבצעים, תאריך, כיוון (למחנה או מהמחנה), שעה (שעת ההגעה למחנה, או שעת היציאה מהמחנה), ונוסעים: כל נוסע בשורה, ואם האיסוף לא מהבית, אחרי מקף: עיר, כתובת.','ביטול: #רמוניות ביטול, ואז מבצעים, תאריך ושעה של הנסיעה, כמו שהיא מופיעה.','שינוי שעה: #רמוניות שינוי שעה, ואז מבצעים, תאריך, שעה (הנוכחית) ושעה חדשה.','הסדרן מדביק את ההודעה באפליקציה, והיא נקלטת עם אותם כללים כמו הזמנה מהאפליקציה. אם משהו חסר, הסדרן יבקש לשלוח שוב.']},
    {h:'שינוי הזמנה',go:'ops',steps:['ב"ההזמנות שלי" לוחצים "שינוי" ליד הנסיעה. ההזמנה נטענת לטופס.','אפשר: להזיז את השעה עד שעה, להוסיף, להסיר או להחליף נוסע אחד, ולעדכן תחנות וכתובות. התאריך והכיוון לא משתנים.','לוחצים "שמירת השינוי". גם הזמנה שכבר אושרה חוזרת לסדרן לאישור מחדש. אם השינוי יוצר החרגה חדשה (למשל נוסע בודד), היא תחכה קודם לאישור.','אפשר לשנות עד 3 שעות לפני הנסיעה. שינוי גדול יותר: מבטלים ומזמינים מחדש.','פחות מ־3 שעות לפני: אפשר להוסיף תחנה או נוסע, לדחות את השעה, או לשנות תחנת איסוף או ירידה בלי לשנות את שעת האיסוף. שינוי תחנה או דחייה רק אחרי שיחת טלפון עם הסדרן: מסמנים "התקשרתי לסדרן", והסדרן מאשר מחדש.']},
    {h:'ביטול הזמנה',go:'ops',steps:['ב"ההזמנות שלי" לוחצים "ביטול" ליד הנסיעה.','מותר לבטל עד 3 שעות לפני שהמונית יוצאת, גם אחרי שהסדרן אישר. לא נספר בסל.','ביטול בין 22:00 ל־07:00: חובה להתקשר לסדרן ולעדכן. בלי שיחה המונית תיחשב כאילו לא בוטלה. אין חוב למנכ״ל על ביטול.','ביטול מאוחר: פחות מ־3 שעות לפני היציאה. נספר בסל, והמערכת תבקש אישור לפני כן.','חוב למנכ״ל: אם בחודש יותר מ־25% מהמוניות שלכם היו עם נוסע בודד, אתם חייבים למנכ״ל 1,000 ₪.','ליד כל ביטול כתוב מי ביטל.']},
    
@@ -2299,7 +2302,7 @@ const G={
    {h:'כניסה',go:'disp',steps:[LOGIN('סדרן','"סדרן"'),'כפתור 🔔 בראש הלוח מפעיל או משתיק צליל על כל הזמנה חדשה.']},
    {h:'🔔 התראות למכשיר',steps:['בסרגל העליון לוחצים על הפעמון 🔕 ומאשרים בחלון שקופץ. כשההתראות פעילות הוא מתחלף ל־🔔.','מעכשיו כל דבר שמחכה לפעולה שלכם מקפיץ התראה בטלפון או במחשב, גם כשהאפליקציה ברקע.','האפליקציה צריכה להישאר פתוחה (אפשר ברקע). באייפון: קודם מוסיפים את האתר למסך הבית ופותחים משם.']},
    {h:'אישור הזמנה חדשה',go:'disp',steps:['בלשונית "לוח הזמנות" ההתראות מחולקות: לפעולה (צריך לטפל) ולידיעה (סטטוס של המבצעים).','הזמנה חדשה מסומנת "חדשה · ממתינה לסדרן". הזמנה שהמבצעים שינו מסומנת "✏️ שונתה · ממתינה לאישור מחדש", עם מה שהשתנה. מאשרים אותה שוב.','מזמינים מונית מחברת המוניות ולוחצים "אישור הזמנה". המבצעים מקבלים התראה.','"🚕 סיכום לנהג" פותח את פרטי הנסיעה והכתובות להעתקה.','אם יש סדר תחנות קצר יותר, מופיעה הצעה לסדר מחדש.']},
-   {h:'פרטי נהג',go:'disp',steps:['ישר בשורה של הנסיעה, ליד "🚕 נהג", ממלאים שם וטלפון ולוחצים "שמירה ושליחה למבצעים" (או Enter). אפשר גם לפני האישור.','המבצעים מקבלים את הפרטים מיד, והם שולחים לנוסעים את ההודעה.']},
+   {h:'הודעה מוואטסאפ',go:'disp',steps:['מבצעים בלי גישה לאפליקציה שולחים הודעה שמתחילה ב־#רמוניות (הזמנה, ביטול או שינוי שעה).','בלוח ההזמנות לוחצים "📱 הדבקת הודעה מוואטסאפ", מדביקים את כל ההודעה ולוחצים "קריאת ההודעה".','האפליקציה מראה מה הבינה: מבצעים, תאריך, שעה, נוסעים ותחנות, או את הנסיעה למחיקה או לשינוי. מה שלא תקין מסומן באדום.','כשהכל תקין לוחצים על הכפתור הירוק. הזמנה חדשה מופיעה בלוח עם 📱 ומאשרים אותה כרגיל.','"התבניות לשליחה למבצעים" מציג את שלוש התבניות עם כפתור העתקה.']},{h:'פרטי נהג',go:'disp',steps:['ישר בשורה של הנסיעה, ליד "🚕 נהג", ממלאים שם וטלפון ולוחצים "שמירה ושליחה למבצעים" (או Enter). אפשר גם לפני האישור.','המבצעים מקבלים את הפרטים מיד, והם שולחים לנוסעים את ההודעה.']},
    {h:'ממתין להחרגה',go:'disp-approvals',steps:['כאן רואים נסיעות שמחכות לבוס הגדול או למנכ״ל. זה למעקב בלבד, הסדרן לא מאשר כאן.','אחרי האישור הנסיעה מגיעה ל"לוח הזמנות".']},
    {h:'יישור קו לילי',go:'disp-line',steps:['בלשונית "יישור קו" מופיעות כל הנסיעות של מחר לפי שעות, עם כתובות, נוסעים וטלפונים.','אם יש הזמנות שעוד לא אושרו, תופיע אזהרה. מאשרים אותן קודם.','"יישור קו וסגירה".','שולחים לחברת המוניות: "העתקה כטקסט" לוואטסאפ או למייל, "העתקה לאקסל" או "הורדת קובץ".','הזמנה שנכנסת אחרי הסגירה מסומנת ⚡ ומשמיעה צליל כפול.']},
    {h:'הגדרות',go:'disp-settings',steps:['ערים מותרות: מוסיפים עיר ומסמנים צפון או מרכז.','מחירי מונית, ופרטי הנוסעים (סוג וטלפון).','זמני הנסיעה מחושבים לבד לפי המרחק ושעת היום.']}
@@ -2385,6 +2388,120 @@ function storyOpen(key){const ST=STORY[key];if(!ST)return;document.getElementByI
   const onKey=e=>{if(e.key==='Escape')close();else if(e.key==='ArrowLeft')go(i+1);else if(e.key==='ArrowRight')go(i-1);else if(e.key===' '){e.preventDefault();pause(!paused)}};
   document.addEventListener('keydown',onKey);
   paint();el.querySelector('.sty-x').focus()}
+/* ---------- WhatsApp messages (22.12): units that can't open the app send a message in a fixed format to the dispatcher;
+   he pastes it here, the app reads it, shows what it understood and does it in one press (the usual rules still apply) ---------- */
+const WA_TPL={order:`#רמוניות הזמנה
+מבצעים: צרעה
+תאריך: 24.12
+כיוון: למחנה
+שעה: 09:00
+נוסעים:
+נדב נ. - תל אביב, הרצל 10
+יהונתן א.`,cancel:`#רמוניות ביטול
+מבצעים: צרעה
+תאריך: 24.12
+שעה: 09:00`,time:`#רמוניות שינוי שעה
+מבצעים: צרעה
+תאריך: 24.12
+שעה: 09:00
+שעה חדשה: 10:00`};
+const waNorm=v=>String(v||'').replace(/[\u200e\u200f\u202a-\u202e*_~]/g,'').replace(/[׳'"״.]/g,'').replace(/\s+/g,' ').trim();
+function waDate(raw){const v=waNorm(raw);const t=new Date();t.setHours(12,0,0,0);
+  if(/^היום/.test(v))return ymd(t);if(/^מחר/.test(v)){t.setDate(t.getDate()+1);return ymd(t)}if(/^מחרתיים/.test(v)){t.setDate(t.getDate()+2);return ymd(t)}
+  const m=String(raw||'').match(/(\d{1,2})\s*[./\-]\s*(\d{1,2})(?:\s*[./\-]\s*(\d{2,4}))?/);if(!m)return null;
+  let y=m[3]?+m[3]:t.getFullYear();if(y<100)y+=2000;const d=new Date(y,+m[2]-1,+m[1],12);if(d.getMonth()!==+m[2]-1)return null;if(!m[3]&&d<new Date(Date.now()-60*DAY))d.setFullYear(y+1);return ymd(d)}
+const waTime=v=>{const m=String(v||'').match(/(\d{1,2})\s*[:.]\s*(\d{2})/)||String(v||'').match(/^\s*(\d{1,2})(\d{2})\s*$/);if(!m||+m[1]>23||+m[2]>59)return null;return String(+m[1]).padStart(2,'0')+':'+m[2]};
+/* a passenger by name inside the unit: full name, or first name and the first letter of the family name, or a first name that only one person has */
+function waPax(cid,raw){const t=waNorm(raw).split(' ').filter(Boolean);if(!t.length)return {err:'שם ריק'};
+  const L=S.employees.filter(e=>e.cid===cid&&!e.gone),nm=e=>waNorm(e.name).split(' ');
+  let c=L.filter(e=>waNorm(e.name)===t.join(' '));
+  if(!c.length)c=L.filter(e=>{const n=nm(e);return n[0]===t[0]&&(t.length<2||(n[1]||'')[0]===t[1][0])});
+  if(!c.length&&t.length>=2)c=L.filter(e=>{const n=nm(e);return n[0]===t[1]&&(n[1]||'')[0]===t[0][0]}); /* family name first */
+  if(c.length===1)return {e:c[0]};return {err:c.length?`"${raw.trim()}" מתאים לכמה נוסעים (${c.map(e=>e.name).join(', ')}). כותבים גם את האות הראשונה של שם המשפחה`:`"${raw.trim()}" לא נמצא ברשימת הנוסעים של המבצעים`}}
+/* "תל אביב, הרצל 10" → an approved city and the address after it */
+function waStop(v){v=String(v||'').trim();if(!v)return null;const [a,...b]=v.split(/[,،]/),A=waNorm(a);
+  let k=S.destinations.find(c=>waNorm(c)===A);if(k)return {city:k,addr:b.join(',').trim()};
+  const V=waNorm(v);k=[...S.destinations].sort((x,y)=>y.length-x.length).find(c=>V.startsWith(waNorm(c)+' ')||V===waNorm(c));
+  if(k)return {city:k,addr:V.slice(waNorm(k).length).replace(/^[\s,،\-–]+/,'').trim()};
+  return {city:a.trim(),addr:b.join(',').trim(),unknown:true}}
+function waParse(txt){const R={errs:[],paxIn:[]},lines=String(txt||'').split(/\r?\n/).map(x=>x.replace(/[\u200e\u200f\u202a-\u202e]/g,'').trim()).filter(Boolean);
+  const head=lines.findIndex(l=>/רמוניות/.test(l));if(head<0){R.errs.push('לא נמצאה מילת הקוד #רמוניות בתחילת ההודעה');return R}
+  const h=waNorm(lines[head]);R.act=/ביטול/.test(h)?'cancel':/שינוי|דחי|הקדמ/.test(h)?'time':/הזמנ/.test(h)?'order':null;
+  if(!R.act)R.errs.push('לא כתוב מה רוצים: הזמנה, ביטול או שינוי שעה (בשורה של #רמוניות)');
+  let key=null;
+  for(const l of lines.slice(head+1)){const m=l.match(/^([^:]{2,14}):\s*(.*)$/);
+    if(m){key=waNorm(m[1]);const v=m[2].trim();
+      if(/^מבצע/.test(key)){const c=S.clients.find(c=>waNorm(c.name)===waNorm(v))||S.clients.find(c=>waNorm(v).includes(waNorm(c.name)));if(c)R.cid=c.id;else R.errs.push(`המבצעים "${v}" לא נמצאו`)}
+      else if(/^תאריך/.test(key)){R.date=waDate(v);if(!R.date)R.errs.push(`התאריך "${v}" לא מובן. כותבים למשל 24.12`)}
+      else if(/^שעה חדשה|^לשעה|^שעה מעודכנת/.test(key)){R.newTime=waTime(v);if(!R.newTime)R.errs.push(`השעה החדשה "${v}" לא מובנת. כותבים למשל 10:00`)}
+      else if(/^שעה/.test(key)){R.time=waTime(v);if(!R.time)R.errs.push(`השעה "${v}" לא מובנת. כותבים למשל 09:00`)}
+      else if(/^כיוון/.test(key)){const w=waNorm(v);R.dir=/^ל|כניס|הלוך/.test(w)&&!/^לבית/.test(w)?'to':/^מ|יציא|חזור|הבית/.test(w)?'from':null;if(!R.dir)R.errs.push(`הכיוון "${v}" לא מובן. כותבים "למחנה" או "מהמחנה"`)}
+      else if(/^נוסע/.test(key)){if(v){if(/[-–]/.test(v))R.paxIn.push(v);else v.split(/[,،]/).forEach(x=>x.trim()&&R.paxIn.push(x.trim()))}}
+      else if(/^מחנה|^בסיס|^תחנה במחנה/.test(key))R.base=v;
+      else if(/^הערה/.test(key))R.note=v;
+      else R.errs.push(`השורה "${l}" לא מובנת`);continue}
+    if(key&&/^נוסע/.test(key))R.paxIn.push(l.replace(/^[\d.)\-•*\s]+(?=\D)/,''));else if(key&&/^הערה/.test(key))R.note=(R.note?R.note+' ':'')+l;else R.errs.push(`השורה "${l}" לא מובנת`)}
+  if(R.act&&!R.cid&&!R.errs.some(e=>/המבצעים/.test(e)))R.errs.push('חסרה שורה "מבצעים:"');
+  if(R.act&&!R.date&&!R.errs.some(e=>/התאריך/.test(e)))R.errs.push('חסרה שורה "תאריך:"');
+  if(R.act&&!R.time&&!R.errs.some(e=>/^השעה "/.test(e)))R.errs.push('חסרה שורה "שעה:"');
+  if(R.act==='time'&&!R.newTime&&!R.errs.some(e=>/השעה החדשה/.test(e)))R.errs.push('חסרה שורה "שעה חדשה:"');
+  if(R.act==='order'){if(!R.dir&&!R.errs.some(e=>/הכיוון/.test(e)))R.errs.push('חסרה שורה "כיוון:" (למחנה או מהמחנה)');if(!R.paxIn.length)R.errs.push('חסרה רשימת "נוסעים:"')}
+  /* passengers and their stations */
+  if(R.cid&&R.act==='order'){R.pax=[];R.stops={};R.paxIn.forEach(x=>{const cut=x.search(/\s*[-–]\s*/),nm=cut<0?x:x.slice(0,cut),st=cut<0?[]:[x.slice(cut).replace(/^\s*[-–]\s*/,'')];const f=waPax(R.cid,nm);if(f.err){R.errs.push(f.err);return}
+      if(R.pax.includes(f.e.id))return;R.pax.push(f.e.id);const sp=st.length?waStop(st.join(' - ')):null;R.stops[f.e.id]=sp||{city:f.e.city||'',addr:f.e.addr||'',home:true};
+      if(sp&&sp.unknown)R.errs.push(`העיר "${sp.city}" (${f.e.name}) לא ברשימת הערים המאושרות`)})}
+  /* the ride a cancel / time change is about */
+  if(R.cid&&R.date&&R.time&&R.act!=='order'){const all=S.rides.filter(r=>clientsOf(r).includes(R.cid)&&ymd(new Date(r.ts))===R.date&&!['cancelled','merged','late'].includes(r.status));
+    R.cands=all.filter(r=>hm(new Date(r.ts))===R.time);R.dayRides=all;
+    if(!R.cands.length)R.errs.push(all.length?`לא נמצאה נסיעה של המבצעים ב־${R.time} בתאריך הזה. באותו יום יש: ${all.map(r=>hm(new Date(r.ts))+' '+(r.dir==='to'?'למחנה':'מהמחנה')).join(', ')}`:'לא נמצאה נסיעה של המבצעים בתאריך הזה')}
+  return R}
+/* the order as a draft, so it goes through the same checks as an order from the app */
+function waDraft(R){const pts=[],pidx={};R.pax.forEach(p=>{const s=R.stops[p];let i=pts.findIndex(x=>x.city===s.city&&(x.addr||'')===(s.addr||''));if(i<0){pts.push({city:s.city,addr:s.addr||''});i=pts.length-1}pidx[p]=i});
+  const d={...JSON.parse(JSON.stringify(ui.draft||{})),date:R.date,time:R.time,dir:R.dir,pts,pidx,pax:[...R.pax],lead:R.pax[0],base:R.base||BASE,baseOn:true,reason:R.note||'',northWhy:R.note||'',house:false,calledDisp:false};syncDraft(d);return d}
+const waAs=(cid,fn)=>{const o={cid:ui.cid,ed:ui.editRide};ui.cid=cid;try{return fn()}finally{ui.cid=o.cid;ui.editRide=o.ed}};
+function waPanel(){if(RO())return '';const w=ui.wa||{};
+  if(!w.open)return `<button class="btn small" data-waopen="1" style="margin:2px 0 8px">📱 הדבקת הודעה מוואטסאפ</button>`;
+  const R=w.txt?waParse(w.txt):null;let out='';
+  if(R&&R.act){const c=client(R.cid),nm=c?c.name:'?',dd=R.date?new Date(R.date+'T12:00').toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'}):'?';
+    const errs=R.errs.length?`<div class="tip" style="border-color:var(--bad)"><b>✕ צריך לתקן בהודעה (או לבקש מהמבצעים לשלוח שוב):</b><ul style="margin:4px 0 0">${R.errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'';
+    if(R.act==='order'){let chk=[];const ok=!R.errs.length;let d=null;if(ok){d=waDraft(R);w.pts=d.pts;chk=waAs(R.cid,()=>{ui.editRide=null;return check(d)})}
+      const bl=chk.filter(x=>x.k==='block'),wr=chk.filter(x=>x.k==='warn');
+      out=`<div><b>🆕 הזמנה · ${esc(nm)}</b> · ${dd} · ${R.dir==='to'?'למחנה, הגעה':R.dir==='from'?'מהמחנה, יציאה':''} ${R.time||''}</div>
+        ${R.pax&&R.pax.length?`<ul style="margin:4px 0">${R.pax.map(p=>{const s=R.stops[p];return `<li>${esc(emp(p).name)} · ${esc(s.city)}${s.addr?', '+esc(s.addr):''}${s.home?' <span class="note">(כתובת הבית מהרשימה)</span>':''}</li>`}).join('')}</ul>`:''}
+        ${R.note?`<div class="note">הערה: ${esc(R.note)}</div>`:''}${errs}
+        ${bl.length?`<div class="tip" style="border-color:var(--bad)"><b>✕ אי אפשר להזמין כך:</b><ul style="margin:4px 0 0">${bl.map(x=>`<li>${esc(x.t)}</li>`).join('')}</ul></div>`:''}
+        ${wr.length?`<div class="note">${wr.map(x=>'⚠ '+esc(x.t)).join('<br>')}</div>`:''}
+        ${ok&&!bl.length?`<button class="btn primary" data-wado="order">✓ יצירת ההזמנה</button> <span class="note">היא תופיע בלוח כהזמנה חדשה, ואז מאשרים אותה כרגיל</span>`:''}`}
+    else{const r=R.cands&&R.cands.length===1?R.cands[0]:R.cands&&R.cands.find(x=>x.id===w.pick);
+      const pick=R.cands&&R.cands.length>1&&!r?`<div class="note">יש כמה נסיעות בשעה הזו. בחרו:</div>${R.cands.map(x=>`<button class="btn small" data-wapick="${x.id}">${hm(new Date(x.ts))} · ${x.dir==='to'?'למחנה':'מהמחנה'} · ${esc(x.pax.map(p=>emp(p)?.name||'').join(', '))}</button>`).join(' ')}`:'';
+      const sum=r?`<div class="note">הנסיעה: ${dd} · ${hm(new Date(r.ts))} · ${r.dir==='to'?'למחנה':'מהמחנה'} · ${esc(r.pax.filter(p=>emp(p)?.cid===R.cid).map(p=>emp(p)?.name||'').join(', '))}${clientsOf(r).length>1?' · <b>משותפת עם מבצעים אחרים</b>: רק הנוסעים של '+esc(nm)+' יוצאים ממנה':''}</div>`:'';
+      if(R.act==='cancel'){const late=r&&lateNow(r);
+        out=`<div><b>✕ ביטול · ${esc(nm)}</b> · ${dd} · ${R.time||''}</div>${sum}${pick}${errs}
+          ${r&&!R.errs.length?`${late?'<div class="tip" style="border-color:var(--bad)">⚠ פחות מ־3 שעות לפני הנסיעה: זה ביטול מאוחר, והנסיעה תיספר בסל של המבצעים.</div>':''}<button class="btn ${late?'danger':'primary'}" data-wado="cancel" data-rid="${r.id}">${late?'ביטול מאוחר (נספר בסל)':'✓ ביטול הנסיעה'}</button>`:''}`}
+      else{let pr='';if(r&&R.newTime){const d2=draftFromRide(r);d2.time=R.newTime;syncDraft(d2);d2.calledDisp=true;pr=waAs(R.cid,()=>{ui.editRide=r.id;const e=canEdit(r)?editProblem(r,d2):'כבר אי אפשר לשנות את הנסיעה הזו';if(e)return e;const b=check(d2).find(x=>x.k==='block');return b?b.t:''})}
+        out=`<div><b>🕑 שינוי שעה · ${esc(nm)}</b> · ${dd} · ${R.time||''} ← <b>${R.newTime||'?'}</b></div>${sum}${pick}${errs}
+          ${pr?`<div class="tip" style="border-color:var(--bad)">✕ ${esc(pr)}</div>`:''}
+          ${r&&R.newTime&&!R.errs.length&&!pr?`<button class="btn primary" data-wado="time" data-rid="${r.id}">✓ שינוי השעה ל־${R.newTime}</button> <span class="note">הנסיעה תחזור אליך לאישור מחדש</span>`:''}`}}}
+  else if(R)out=`<div class="tip" style="border-color:var(--bad)">✕ ${esc(R.errs[0]||'לא הצלחתי לקרוא את ההודעה')}</div>`;
+  return `<section class="panel" id="wapanel" style="border:2px solid var(--accent);margin-bottom:10px"><div class="row" style="justify-content:space-between;gap:8px"><h3 style="margin:0">📱 הודעה מוואטסאפ</h3><button class="btn small" data-waclose="1">סגירה</button></div>
+    <div class="note">מעתיקים את כל ההודעה מהמבצעים ומדביקים כאן. האפליקציה מראה מה הבינה, ואז לוחצים אישור.</div>
+    <textarea id="wa-txt" rows="7" dir="rtl" style="width:100%;margin-top:6px;font:inherit" placeholder="#רמוניות הזמנה&#10;מבצעים: …">${esc(w.txt||'')}</textarea>
+    <div class="row" style="gap:6px;margin:6px 0"><button class="btn small primary" data-waread="1">קריאת ההודעה</button><button class="btn small" data-watpl="1">${w.tpl?'הסתרת התבניות':'התבניות לשליחה למבצעים'}</button></div>
+    ${w.tpl?`<div class="note" style="margin-bottom:6px">אפשר להעתיק ולשלוח למבצעים:</div>${[['הזמנה','order'],['ביטול','cancel'],['שינוי שעה','time']].map(([h,k])=>`<div style="margin-bottom:8px"><b>${h}</b> <button class="btn small" data-wacopy="${k}">העתקה</button><pre style="white-space:pre-wrap;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit">${esc(WA_TPL[k])}</pre></div>`).join('')}`:''}
+    ${out?`<div style="border-top:1px solid var(--line);padding-top:8px;display:grid;gap:6px">${out}</div>`:''}</section>`}
+function waDo(kind,rid){const R=waParse((ui.wa||{}).txt);if(R.errs.length)return toast('יש בהודעה דברים לתקן');const nm=client(R.cid)?.name||'';
+  if(kind==='order'){const d=waDraft(R),c=client(R.cid);const bl=waAs(R.cid,()=>{ui.editRide=null;return check(d).find(x=>x.k==='block')});if(bl)return toast(bl.t);
+    const nr=waAs(R.cid,()=>{ui.secOk=false;return createRide(d,c)});const r=S.rides.find(x=>x.id===nr.id)||nr;r.wa={at:Date.now(),by:'disp'};mergeAlert(r);
+    ui.wa={open:true};save();toast(`ההזמנה של ${nm} נוצרה ומופיעה בלוח${r.status==='pending'?'. היא ממתינה קודם לאישור הבוס הגדול או המנכ״ל':''}`);render();return}
+  const r=S.rides.find(x=>x.id===rid);if(!r)return toast('הנסיעה לא נמצאה');const who={k:'ops',cid:R.cid,wa:1};
+  if(kind==='cancel'){if(clientsOf(r).length>1){if(!leaveRide(r,R.cid))return toast('לא נמצאו נוסעים של המבצעים במונית');r.wa={at:Date.now(),by:'disp',k:'leave'}}
+    else if(lateNow(r)){r.lateWhy=r.status==='active'?'ordered':'3h';if(r.lateWhy==='ordered')r.fineAmt=FINE();r.status='late';r.cancelBy={...who,at:Date.now()};mark(r,'late')}
+    else{r.status='cancelled';r.cancelBy={...who,at:Date.now()};mark(r,'cancelled')}
+    r.wa={...(r.wa||{}),at:Date.now(),by:'disp'};ui.wa={open:true};save();toast(r.status==='late'?'בוטלה. ביטול מאוחר, נספר בסל':'הנסיעה בוטלה');render();return}
+  if(kind==='time'){const d2=draftFromRide(r);d2.time=R.newTime;syncDraft(d2);d2.calledDisp=true;const pr=waAs(R.cid,()=>{ui.editRide=r.id;return editProblem(r,d2)||check(d2).find(x=>x.k==='block')?.t||''});if(pr)return toast(pr);
+    const wasLate=lateEdit(r),old=r.ts;(r.changes??=[]).push({at:Date.now(),by:R.cid,wa:1,prev:JSON.parse(JSON.stringify({ts:r.ts,pax:r.pax,dest:r.dest,stops:r.stops||[],lead:r.lead,ppt:r.ppt||{},addr:r.addr||{},base:r.base||'',reason:r.reason||'',status:r.status,house:!!r.house}))});
+    r.ts=at(d2.date,d2.time);if(r.ts<old)delete r.allowEarly;if(r.status!=='pending'){r.status='awaiting';r.confirmedAt=null;r.reconfirm=true}if(r.sms)r.sms.sent={};if(r.cal)makeCalLinks(r);
+    if(wasLate)r.latePick={at:Date.now(),what:r.ts>old?'השעה נדחתה':'השעה הוקדמה'};r.wa={at:Date.now(),by:'disp'};mark(r,'changed');ui.wa={open:true};save();toast(`השעה שונתה ל־${R.newTime}. הנסיעה מחכה לאישור מחדש שלך בלוח`);render();return}}
 function renderGuide(){const GR=ui.bossOnly?['boss']:ROLEG[ui.role]||['ops'];if(!GR.includes(ui.grole))ui.grole=GR[0];const r=ui.grole,g=G[r];
   app.innerHTML=`<section class="panel"><h1 style="font-size:1.4rem">הוראות שימוש <span class="note num" style="font-size:.75rem;font-weight:400">גרסה ${BUILD}</span></h1><div class="note">${GR.length>1?'בחרו תפקיד. ':''}למעלה סיכום קצר, ולמטה הסבר לכל פעולה עם כפתור "לנסות עכשיו" שמעביר ישר למקום.</div>
     <div class="tabs" role="tablist">${[['adm',ui.role==='princess'?'ניהול':'המנהלת'],['princess','★ נסיכות'],['ops','מבצעים'],['boss','בוס גדול'],['disp','סדרן'],['ceo','מנכ״ל']].filter(([k])=>GR.includes(k)).sort((a,b)=>GR.indexOf(a[0])-GR.indexOf(b[0])).map(([k,l])=>`<button role="tab" data-grole="${k}" aria-selected="${r===k}">${l}</button>`).join('')}</div>
@@ -2653,6 +2770,13 @@ document.addEventListener('click',e=>{if(TRAIN&&e.target.id==='trainreset'){try{
   if(t.dataset.seen){const r=S.rides.find(x=>x.id===t.dataset.seen);(r.seenBy??=[]).push(ui.cid);save();render();return}
   if(t.dataset.seenall){notices(ui.cid).forEach(r=>(r.seenBy??=[]).push(ui.cid));save();render();return}
   if(t.dataset.grole){ui.grole=t.dataset.grole;render();scrollTo(0,0);return}
+  if(t.dataset.waopen){ui.wa={open:true};render();setTimeout(()=>document.getElementById('wa-txt')?.focus(),50);return}
+  if(t.dataset.waclose){ui.wa=null;render();return}
+  if(t.dataset.waread){const v=document.getElementById('wa-txt')?.value||'';ui.wa={open:true,tpl:ui.wa&&ui.wa.tpl,txt:v};render();return}
+  if(t.dataset.watpl){ui.wa={...(ui.wa||{open:true}),txt:document.getElementById('wa-txt')?.value||'',tpl:!(ui.wa&&ui.wa.tpl)};render();return}
+  if(t.dataset.wacopy){const v=WA_TPL[t.dataset.wacopy];(navigator.clipboard?navigator.clipboard.writeText(v):Promise.reject()).then(()=>toast('התבנית הועתקה. אפשר להדביק בוואטסאפ'),()=>toast('לא הצלחתי להעתיק. מסמנים את הטקסט ומעתיקים ידנית'));return}
+  if(t.dataset.wapick){ui.wa={...ui.wa,pick:t.dataset.wapick};render();return}
+  if(t.dataset.wado){waDo(t.dataset.wado,t.dataset.rid);return}
   if(t.dataset.showcx){ui.showCx=!ui.showCx;render();return}
   if(t.dataset.ohall){ui.ohAll=!ui.ohAll;render();return}
   if(t.dataset.ohdl){const c=client(t.dataset.ohdl),mk=(ui.ohMo||{})[c.id]||ymd(new Date()).slice(0,7),q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
