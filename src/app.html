@@ -1319,7 +1319,8 @@ function renderMerge(c){
 /* ---- join another unit's taxi: the units see the others' upcoming taxis (no names) and ask to add passengers; the ride's unit approves, then the dispatcher re-approves ---- */
 const joinReqs=()=>(S.joinReqs??=[]);
 const rideOwners=r=>[...new Set([...clientsOf(r),r.by].filter(x=>x&&x!==PID))];
-const joinable=(r,cid)=>['awaiting','active'].includes(r.status)&&r.pax.length<4&&r.ts>Date.now()+3*H&&!rideOwners(r).includes(cid)&&!r.house;
+const joinable=(r,cid)=>['awaiting','active'].includes(r.status)&&r.pax.length<4&&startTs(r)>Date.now()+(LATEMIN+20)*MIN&&!rideOwners(r).includes(cid)&&!r.house; /* also less than 3 hours before (24.12), as long as the ride's unit and the dispatcher approve in time */
+const joinLate=r=>startTs(r)-Date.now()<3*H;
 /* the ride's planned stops (city + address, and the planned time there), to pick one when joining */
 const joinStops=r=>{const s=sched(r),seen=new Set(),out=[];r.pax.forEach(p=>{const city=ptOf(r,p),addr=((r.addr||{})[p]||'').trim(),k=city+'|'+addr;if(!city||seen.has(k))return;seen.add(k);const st=s&&s.stops&&s.stops.find(x=>x.pt===city);out.push({city,addr,t:st?st.t:null})});return out};
 const joinIn=cid=>joinReqs().filter(q=>q.status==='pending'&&(()=>{const r=S.rides.find(x=>x.id===q.rid);return r&&rideOwners(r).includes(cid)})());
@@ -1330,6 +1331,7 @@ function joinPanel(c){if(isP(c.id))return '';const cid=c.id,now=Date.now();
   const rTxt=r=>`${dayLabel(ymd(new Date(r.ts)))} · ${r.dir==='to'?'הגעה':'יציאה'} ${hm(new Date(r.ts))} · ${route(r)}`;
   const form=r=>{const free=4-r.pax.length,E=S.employees.filter(e=>e.cid===cid&&!e.removed&&!r.pax.includes(e.id)),f=ui.joinF||{};
     return `<form class="jform" data-jform="${r.id}" style="display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px">
+      ${joinLate(r)?`<div class="tip">⏱ <b>פחות מ־3 שעות לפני הנסיעה.</b> אפשר להצטרף רק אם המבצעים של המונית יאשרו, ואחריהם הסדרן, לפני האיסוף. 📞 כדאי להתקשר אליהם ולסדרן מיד אחרי השליחה.</div>`:''}
       <div class="eyebrow">מי מצטרף? (עד ${free})</div><div class="pax" style="max-height:200px;overflow-y:auto">${E.map(e=>`<label><input type="checkbox" data-jpax="${e.id}"${(f.pax||[]).includes(e.id)?' checked':''}> ${esc(e.name)} ${tag(e.type||'regular')}</label>`).join('')||'<div class="note">אין נוסעים זמינים</div>'}</div>
       <div class="eyebrow">${r.dir==='to'?'נקודת איסוף':'נקודת ירידה'}</div>
       <div style="display:grid;gap:4px">${joinStops(r).map((x,k)=>`<label class="jpick"><input type="radio" name="j-pick" value="${k}"${String(f.pick??'0')===String(k)?' checked':''}> <span>📍 ${esc(x.city)}${x.addr?', '+esc(x.addr):''} <span class="note">· ${r.dir==='to'?'איסוף מתוכנן':'ירידה מתוכננת'} ${x.t?hm(new Date(x.t)):''}</span></span></label>`).join('')}
@@ -2860,14 +2862,16 @@ document.addEventListener('click',e=>{if(TRAIN&&e.target.id==='trainreset'){try{
   if(t.dataset.jno){const q=joinReqs().find(x=>x.id===t.dataset.jno);if(q){q.status='no';q.doneAt=Date.now();q.byCid=ui.cid;save();toast('הבקשה נדחתה')}render();return}
   if(t.dataset.jok){const q=joinReqs().find(x=>x.id===t.dataset.jok),r=q&&S.rides.find(x=>x.id===q.rid);if(!q||q.status!=='pending')return;
     const add=q.pax.filter(p=>!r?.pax.includes(p));
-    if(!r||!['awaiting','active'].includes(r.status)||r.ts<Date.now()+LATEMIN*MIN){q.status='gone';q.doneAt=Date.now();save();toast('ההזמנה כבר לא זמינה להצטרפות');render();return}
+    if(!r||!['awaiting','active'].includes(r.status)||startTs(r)<Date.now()+LATEMIN*MIN){q.status='gone';q.doneAt=Date.now();save();toast('ההזמנה כבר לא זמינה להצטרפות');render();return}
     if(r.pax.length+add.length>4){toast(`אין מספיק מקום: במונית ${r.pax.length} נוסעים, ואפשר עד 4`);return}
     noteSingleOk(r);(r.changes??=[]).push({at:Date.now(),by:ui.cid,prev:JSON.parse(JSON.stringify({ts:r.ts,pax:r.pax,dest:r.dest,stops:r.stops||[],lead:r.lead,ppt:r.ppt||{},addr:r.addr||{},base:r.base||'',reason:r.reason||'',status:r.status,house:!!r.house}))});
     r.needs=needsOf(r).filter(k=>k!=='single');if(!r.needs.length)r.needs=null;
     if(!points(r).includes(q.city))r.stops=[...(r.stops||[]),q.city];
     add.forEach(p=>{r.pax.push(p);(r.ppt??={})[p]=q.city;if(q.addr)(r.addr??={})[p]=q.addr});
-    r.joined=[...(r.joined||[]),{cid:q.cid,pax:add,at:Date.now()}];r.status='awaiting';r.reconfirm=true;delete r.latePick;
-    q.status='ok';q.doneAt=Date.now();q.byCid=ui.cid;save();toast('אישרתם. הנוסעים נוספו למונית, והיא עברה לסדרן לאישור מחדש');render();return}
+    if(startTs(r)<Date.now()+LATEMIN*MIN){r.changes.pop();toast(`עם התחנה של המצטרפים האיסוף כבר מתחיל בעוד פחות מ־${LATEMIN} דקות. אי אפשר לצרף`);render();return}
+    const lj=joinLate(r);
+    r.joined=[...(r.joined||[]),{cid:q.cid,pax:add,at:Date.now()}];r.status='awaiting';r.reconfirm=true;delete r.latePick;if(lj)r.latePick={at:Date.now(),what:`הצטרפו נוסעים של ${client(q.cid)?.name||'מבצעים אחרים'} פחות מ־3 שעות לפני`};
+    q.status='ok';q.doneAt=Date.now();q.byCid=ui.cid;save();toast(lj?'אישרתם. הנוסעים נוספו, והמונית עברה לסדרן לאישור מחדש. פחות מ־3 שעות לפני: כדאי להתקשר לסדרן שיראה מיד':'אישרתם. הנוסעים נוספו למונית, והיא עברה לסדרן לאישור מחדש');render();return}
   if(t.dataset.wk){ui.wkOff=Math.min(0,(ui.wkOff??0)+(+t.dataset.wk));try{localStorage.setItem('ram-wk-open','1')}catch(_){}render();return}
   if(t.dataset.wkdl){const W=weekData(ui.wkOff??0),fn=`דוח שבועי ${dmy(W.from).slice(0,5).replace('/','.')}.html`;(async()=>{const dl=window.claude?await window.claude.use('downloads'):null;const html=weekFile();
     if(dl){try{await dl.save({filename:fn,data:html});toast('הדוח ירד');return}catch(_){}}
